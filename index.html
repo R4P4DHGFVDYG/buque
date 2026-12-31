@@ -1,0 +1,1726 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Buquê da Sonserina</title>
+<meta name="claude:search" content="Buquê virtual de presente em 3D com lírios e rosas cor-de-rosa, desenhado com letras de feitiços que brilham no fundo preto. Um pomo de ouro solta poeira e monta tudo: papel verde-esmeralda, barra prateada e uma cobra de prata no lugar do laço. Em cima, um escudo da Sonserina e um nome escrito no ar com faíscas. Depois vêm fogos de artifício com símbolos de Harry Potter. Arrastar gira, tocar no céu solta fogos. Também: flores virtuais, ASCII 3D bouquet, lilies, roses, Slytherin, fireworks.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Buquê da Sonserina">
+<meta property="og:url" content="https://r4p4dhgfvdyg.github.io/buque/">
+<meta property="og:image" content="https://r4p4dhgfvdyg.github.io/buque/previa.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 4q6 3 12 0 6 3 12 0v12q0 9-12 14Q4 25 4 16z' fill='%23127a4c' stroke='%23d5eee4' stroke-width='2.4'/%3E%3Cpath d='M20 11q-8-4-8 1 0 3 4 4t4 4q0 5-8 2' fill='none' stroke='%23f2fffa' stroke-width='2.8' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+html, body { height: 100%; margin: 0; background: #000; }
+body {
+  color-scheme: dark;
+  overflow: hidden;
+  color: #d7ece2;
+  font: 16px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+}
+canvas {
+  position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  cursor: grab;
+}
+canvas[hidden] { display: none; }
+canvas:active { cursor: grabbing; }
+canvas:focus-visible { outline: 2px solid #4fe3a0; outline-offset: -4px; }
+.dica {
+  position: fixed; left: 16px; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom));
+  margin: 0; text-align: center; pointer-events: none;
+  opacity: 0; transition: opacity 1.4s;
+  text-shadow: 0 0 14px rgba(79, 227, 160, .6), 0 0 3px #000;
+}
+.dica.aparece { opacity: .92; }
+.aviso { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; margin: 0; text-align: center; text-wrap: balance; }
+.aviso[hidden] { display: none; }
+</style>
+</head>
+<body>
+<canvas id="buque" role="img" tabindex="0" aria-label="Buquê de lírios e rosas cor-de-rosa em 3D, feito de letras brilhantes num céu preto com fogos de artifício. Em cima dele, o nome Sophia e um escudo verde e prata com uma cobra"></canvas>
+<p id="dica" class="dica"></p>
+<p id="aviso" class="aviso" hidden>teu navegador não conseguiu abrir o buquê<br>tenta de novo pelo Chrome ou pelo Safari</p>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.149.0/three.min.js"></script>
+<script>
+'use strict';
+
+/* ---------- o que dá pra trocar fácil ---------- */
+
+// o buquê inteiro é escrito com estas palavras
+const FEITICOS = ['orchideous', 'lumos', 'accio', 'wingardium leviosa', 'serpensortia', 'expecto patronum',
+  'alohomora', 'nox', 'aguamenti', 'reparo', 'incendio', 'protego', 'always', 'sonserina'];
+
+// segundos em que cada parte aparece
+const TEMPO = { papel: .8, papelDura: 2.3, cobra: 2.4, folhas: 3.0, rosas: 2.9, lirios: 3.3, pronto: 6.2, escudo: 7.8, nome: 9.3, nomeDura: 2.6 };
+TEMPO.livre = TEMPO.nome + TEMPO.nomeDura;   // daqui em diante dá pra tocar
+
+
+/* ---------- confere se o navegador dá conta ---------- */
+
+const canvas = document.getElementById('buque');
+const dica = document.getElementById('dica');
+const semMovimento = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const temWebGL2 = (() => {
+  try { return !!document.createElement('canvas').getContext('webgl2'); } catch (e) { return false; }
+})();
+if (!window.THREE || !temWebGL2) {
+  canvas.hidden = true;
+  document.getElementById('aviso').hidden = false;
+  throw new Error('Sem Three.js ou sem WebGL2');
+}
+
+
+/* ---------- contas básicas ---------- */
+
+const T = THREE, V3 = T.Vector3, TAU = Math.PI * 2;
+const CIMA = new V3(0, 1, 0);
+const lerp = (a, b, t) => a + (b - a) * t;
+const lim = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const suave = (a, b, x) => { const t = lim((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const hex = h => [h >> 16 & 255, h >> 8 & 255, h & 255].map(x => x / 255);
+
+// sorteio com semente: o buquê sai sempre igual
+function sorteio(s) {
+  return () => {
+    s = s + 0x6D2B79F5 | 0;
+    let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const ale = sorteio(934);
+
+// curva suave que passa por todas as chaves [x, a, b, ...]
+function curva(chaves) {
+  const n = chaves.length, dim = chaves[0].length - 1;
+  return x => {
+    let i = 0;
+    while (i < n - 2 && x > chaves[i + 1][0]) i++;
+    const a = chaves[i], b = chaves[i + 1], h = b[0] - a[0], t = lim((x - a[0]) / h);
+    const antes = chaves[Math.max(i - 1, 0)], depois = chaves[Math.min(i + 2, n - 1)];
+    const t2 = t * t, t3 = t2 * t, r = [];
+    for (let d = 1; d <= dim; d++) {
+      const ma = i > 0 ? (b[d] - antes[d]) / (b[0] - antes[0]) : (b[d] - a[d]) / h;
+      const mb = i < n - 2 ? (depois[d] - a[d]) / (depois[0] - a[0]) : (b[d] - a[d]) / h;
+      r.push((2 * t3 - 3 * t2 + 1) * a[d] + (t3 - 2 * t2 + t) * h * ma + (3 * t2 - 2 * t3) * b[d] + (t3 - t2) * h * mb);
+    }
+    return r;
+  };
+}
+
+// arco de comprimento 1 que sai inclinado `a` do eixo e vai tombando `b`
+const arco = (a, b, s) => Math.abs(b) < 1e-3
+  ? [s * Math.sin(a), s * Math.cos(a)]
+  : [(Math.cos(a) - Math.cos(a + b * s)) / b, (Math.sin(a + b * s) - Math.sin(a)) / b];
+
+
+/* ---------- superfícies em 3D ---------- */
+
+// Junta várias superfícies numa malha só. Cada pose é o mesmo desenho com a flor mais ou menos aberta.
+class Malha {
+  constructor(poses = [1]) {
+    this.poses = poses;
+    this.pos = poses.map(() => []);
+    this.nor = poses.map(() => []);
+    this.dados = [];
+    this.faces = [];
+    this.n = 0;
+  }
+  // ponto(s, u, abertura): s vai de 0 a 1 no comprimento e u de -1 a 1 na largura
+  superficie(nS, nU, ponto, dados, fechada = false) {
+    const col = nU + 1;
+    this.poses.forEach((ab, k) => {
+      const g = [];
+      for (let i = 0; i <= nS; i++) for (let j = 0; j <= nU; j++) g.push(ponto(i / nS, j / nU * 2 - 1, ab));
+      let ultimo = [0, 1, 0];
+      for (let i = 0; i <= nS; i++) for (let j = 0; j <= nU; j++) {
+        const a = g[Math.min(i + 1, nS) * col + j], b = g[Math.max(i - 1, 0) * col + j];
+        const c = g[i * col + (j < nU ? j + 1 : fechada ? 1 : nU)], d = g[i * col + (j > 0 ? j - 1 : fechada ? nU - 1 : 0)];
+        const ux = c[0] - d[0], uy = c[1] - d[1], uz = c[2] - d[2];
+        const sx = a[0] - b[0], sy = a[1] - b[1], sz = a[2] - b[2];
+        const x = uy * sz - uz * sy, y = uz * sx - ux * sz, z = ux * sy - uy * sx, m = Math.hypot(x, y, z);
+        if (m > 1e-9) ultimo = [x / m, y / m, z / m];
+        this.pos[k].push(...g[i * col + j]);
+        this.nor[k].push(...ultimo);
+      }
+    });
+    for (let i = 0; i <= nS; i++) for (let j = 0; j <= nU; j++) this.dados.push(...dados(i / nS, j / nU * 2 - 1));
+    for (let i = 0; i < nS; i++) for (let j = 0; j < nU; j++) {
+      const a = this.n + i * col + j;
+      this.faces.push(a, a + col, a + 1, a + 1, a + col, a + col + 1);
+    }
+    this.n += (nS + 1) * col;
+  }
+  geometria() {
+    const g = new T.BufferGeometry();
+    const por = (nome, v, t) => g.setAttribute(nome, new T.Float32BufferAttribute(v, t));
+    if (this.poses.length === 1) { por('position', this.pos[0], 3); por('normal', this.nor[0], 3); }
+    else this.poses.forEach((_, k) => { por('p' + k, this.pos[k], 3); por('n' + k, this.nor[k], 3); });
+    por('aDados', this.dados, 4);
+    g.setIndex(this.faces);
+    return g;
+  }
+}
+
+function modeloLirio() {
+  const m = new Malha([0, .5, 1]);
+  for (let k = 0; k < 6; k++) {
+    const dentro = k % 2, fi = k * TAU / 6, sem = ale(), larg = dentro ? .30 : .225, comp = 1.08 * lerp(.95, 1.05, sem);
+    m.superficie(14, 6, (s, u, ab) => {
+      const a = lerp(.50, .34 + .06 * sem, ab), b = lerp(-1.02, 1.55 + .35 * sem, ab);
+      const [r0, h0] = arco(a, b, s), incl = a + b * s;
+      const r = .03 + r0 * comp, h = h0 * comp + dentro * .03 * ab;
+      const w = larg * Math.pow(Math.sin(Math.PI * Math.pow(lim(s, .002, .998), .78)), .8) + .03 * (1 - s) + .004;
+      // fechada abraça o botão, aberta fica quase plana
+      const dobra = lerp(1 / Math.max(r, .13), 1.1, suave(0, .7, ab));
+      const giro = u * w * dobra;
+      const lado = Math.sin(giro) / dobra;
+      const sobe = (1 - Math.cos(giro)) / dobra + ab * .035 * Math.sin(s * 15 + k * 2.1) * u * u * s;
+      const R = r - Math.cos(incl) * sobe, H = h + Math.sin(incl) * sobe;
+      return [Math.cos(fi) * R - Math.sin(fi) * lado, H, Math.sin(fi) * R + Math.cos(fi) * lado];
+    }, (s, u) => [s, u, 0, k + sem]);
+  }
+  // miolo: seis estames com a ponta dourada e um pistilo no meio
+  for (let k = 0; k < 7; k++) {
+    const pistilo = k === 6, fi = k * TAU / 6 + TAU / 12, comp = pistilo ? .80 : .66, grosso = pistilo ? .030 : .022;
+    const eixo = (s, ab) => {
+      const [r, h] = arco(pistilo ? .06 : lerp(.02, .16, ab), pistilo ? .25 : lerp(.01, .62, ab), s);
+      const c = comp * lerp(.55, 1, ab);
+      return [Math.cos(fi) * r * c, .05 + h * c, Math.sin(fi) * r * c];
+    };
+    m.superficie(5, 5, (s, u, ab) => {
+      const e = eixo(s, ab), an = u * Math.PI, g = grosso * (1 - .25 * s);
+      return [e[0] + Math.cos(an) * g, e[1], e[2] + Math.sin(an) * g];
+    }, s => [s, 0, 1, k]);
+    m.superficie(5, 6, (s, u, ab) => {
+      const e = eixo(1, ab), te = s * Math.PI, an = u * Math.PI;
+      const x = Math.cos(te) * (pistilo ? .055 : .105), y = Math.sin(te) * (pistilo ? .055 : .038);
+      return [e[0] - Math.sin(fi) * x + Math.cos(fi) * y * Math.cos(an), e[1] + y * Math.sin(an) + .02,
+        e[2] + Math.cos(fi) * x + Math.sin(fi) * y * Math.cos(an)];
+    }, s => [s, 0, pistilo ? 3 : 2, k]);
+  }
+  return m.geometria();
+}
+
+function modeloRosa() {
+  const m = new Malha([0, .5, 1]), N = 17;
+  for (let k = 0; k < N; k++) {
+    const q = k / (N - 1), fi = k * 2.39996;
+    const meia = lerp(1.9, .92, Math.pow(q, .7)), comp = lerp(.52, .80, q), base = lerp(.02, .10, q);
+    m.superficie(9, 8, (s, u, ab) => {
+      const topo = s * (1 - .16 * Math.pow(Math.abs(u), 2.6)), A = lerp(.10, 1, ab), n = 10;
+      let r = base, h = 0;
+      for (let i = 0; i < n; i++) {
+        const x = (i + .5) / n * topo;
+        const incl = Math.pow(q, 1.15) * 1.02 * A + .62 * (.42 - x) * lerp(.6, 1, q)
+          + suave(.66, 1.02, x) * Math.pow(q, .6) * 1.55 * A;
+        r += Math.sin(incl) * comp * topo / n;
+        h += Math.cos(incl) * comp * topo / n;
+      }
+      const an = fi + u * meia, R = Math.max(r + .024 * u * (1 + q), .008);
+      return [Math.cos(an) * R, h - q * .06, Math.sin(an) * R];
+    }, (s, u) => [s, u, 4, q]);
+  }
+  return m.geometria();
+}
+
+
+/* ---------- papel ---------- */
+
+// [quanto subiu, raio, altura]: barra de baixo, laço, cone e ponta
+const PERFIL = [[0, .96, -3.42], [.10, .82, -3.05], [.19, .47, -2.64], [.245, .40, -2.40], [.30, .47, -2.16],
+  [.50, 1.08, -1.28], [.75, 1.86, -.36], [.92, 2.30, .12], [1, 2.54, .36]];
+const perfilPapel = curva(PERFIL);
+const raioPapel = curva(PERFIL.map(([, r, y]) => [y, r]));
+
+function pontoPapel(s, a, camada) {
+  const n = 5, volta = a / TAU * n + camada * .17;
+  const bico = Math.abs((volta % 1 + 1) % 1 * 2 - 1);
+  const q = s * ((camada ? .90 : .86) + (camada ? .10 : .14) * Math.pow(bico, 1.5));
+  let [r, y] = perfilPapel(q);
+  const franzido = .6 * Math.sin(a * 13 + 1.1) + .4 * Math.sin(a * 19 + camada * 2);
+  r *= 1 + .11 * Math.exp(-Math.pow((q - .24) / .2, 2)) * franzido + .03 * Math.sin(a * n * 3 + 1.7 + camada) * suave(.35, 1, q);
+  r -= camada * .07 * suave(.3, 1, q);
+  y += camada * .17 * suave(.5, 1, q) - (1 - suave(0, .12, q)) * .16 * bico;
+  return [Math.sin(a) * r, y, Math.cos(a) * r, q];
+}
+
+function modeloPapel() {
+  const m = new Malha();
+  for (const camada of [0, 1]) {
+    m.superficie(38, 160, (s, u) => pontoPapel(s, u * Math.PI, camada).slice(0, 3),
+      (s, u) => [pontoPapel(s, u * Math.PI, camada)[3], u * Math.PI, camada, s], true);
+  }
+  return m.geometria();
+}
+
+
+/* ---------- cobra de prata, no lugar do laço ---------- */
+
+const trilhaCobra = curva([[0, 0, -3.06], [.13, .9, -2.66], [.38, 7.3, -2.47], [.62, 13.6, -2.27], [.76, 15.3, -1.92], [.88, 15.9, -1.46], [1, 16.1, -.98]]);
+const corpoCobra = curva([[0, .014], [.15, .078], [.45, .106], [.80, .100], [.94, .074], [.955, .076], [.977, .138], [.991, .100], [1, .028]]);
+
+function pontoCobra(t) {
+  const [a0, y] = trilhaCobra(t), a = a0 + .24 * Math.sin((t - .70) * 30) * suave(.70, .80, t) * (1 - .5 * suave(.93, 1, t));
+  const r = raioPapel(y) * 1.06 + .105 + .28 * suave(.88, 1, t);
+  return new V3(Math.sin(a) * r, y, Math.cos(a) * r);
+}
+
+function modeloCobra() {
+  const m = new Malha();
+  m.superficie(260, 10, (t, u) => {
+    const p = pontoCobra(t), rumo = pontoCobra(Math.min(t + .004, 1)).sub(pontoCobra(Math.max(t - .004, 0))).normalize();
+    const fora = new V3(p.x, .25, p.z).normalize();
+    fora.addScaledVector(rumo, -fora.dot(rumo)).normalize();
+    const lado = new V3().crossVectors(rumo, fora), an = u * Math.PI, r = corpoCobra(t)[0], cabeca = suave(.955, .97, t);
+    p.addScaledVector(fora, Math.cos(an) * r * lerp(1, .72, cabeca)).addScaledVector(lado, Math.sin(an) * r * lerp(1, 1.12, cabeca));
+    return p.toArray();
+  }, (t, u) => [t, u, 0, 0], true);
+  return m.geometria();
+}
+
+
+// onde está a cabeça agora, com o mesmo balanço do shader
+function cabecaCobra(t, p) {
+  const g = .16 * Math.sin(t * 1.1) + .05 * Math.sin(t * 2.3 + 1);
+  p.copy(pontoCobra(.984)).applyAxisAngle(CIMA, g);
+  p.y += .05 * Math.sin(t * .9);
+  return p;
+}
+
+
+/* ---------- pomo de ouro ---------- */
+
+function modeloPomo() {
+  const m = new Malha();
+  m.superficie(12, 18, (s, u) => {
+    const te = s * Math.PI, an = u * Math.PI, r = .17;
+    return [Math.sin(te) * Math.cos(an) * r, Math.cos(te) * r, Math.sin(te) * Math.sin(an) * r];
+  }, (s, u) => [s, u, 0, 0], true);
+  for (const lado of [-1, 1]) for (let k = 0; k < 6; k++) {
+    const an = lerp(.72, -.38, k / 5), comp = lerp(.86, .34, Math.pow(k / 5, .85));
+    m.superficie(8, 2, (s, u) => {
+      const x = .13 + comp * s * Math.cos(an);
+      const y = .05 + comp * s * Math.sin(an) - .28 * comp * s * s + u * .062 * Math.sin(Math.PI * Math.pow(lim(s, .02, .99), .6));
+      return [lado * x, y, -.04 - k * .012];
+    }, (s, u) => [s, u, 1, lado]);
+  }
+  return m.geometria();
+}
+
+
+/* ---------- escudo da Sonserina ---------- */
+
+// contorno a partir do bico de cima, no sentido do relógio
+const contorno = [];
+for (let i = 0; i <= 14; i++) contorno.push([i / 14, 1.116 + .14 * (i / 7 - 1) ** 2]);
+for (let i = 1; i <= 6; i++) contorno.push([1, lerp(1.256, .216, i / 6)]);
+for (let i = 1; i <= 22; i++) contorno.push([2 * Math.cos(i / 66 * Math.PI) - 1, .216 - 1.7 * Math.sin(i / 66 * Math.PI)]);
+for (let i = contorno.length - 2; i >= 0; i--) contorno.push([-contorno[i][0], contorno[i][1]]);
+
+// a chapa é abaulada: sobe da beirada pro meio
+function abaulado(x, y) {
+  let d = 9;
+  for (let i = 1; i < contorno.length; i++) {
+    const [ax, ay] = contorno[i - 1], ux = contorno[i][0] - ax, uy = contorno[i][1] - ay;
+    const t = lim(((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy));
+    d = Math.min(d, Math.hypot(x - ax - ux * t, y - ay - uy * t));
+  }
+  return .30 * (1 - (1 - Math.min(d / .9, 1)) ** 2);
+}
+
+// a cobra faz um S, de Sonserina e de Sophia
+const trilhaS = curva([[0, -.52, -.55], [.12, -.38, -.86], [.25, .12, -.92], [.38, .50, -.62], [.49, .26, -.22], [.60, -.22, .06], [.71, -.46, .46], [.82, -.14, .82], [.91, .34, .76], [1, .72, .58]]);
+const corpoS = curva([[0, .012], [.10, .05], [.35, .115], [.78, .11], [.88, .072], [.895, .076], [.94, .168], [.98, .112], [1, .03]]);
+const noEscudo = t => { const [x, y] = trilhaS(t); return [(x - .10) * .86, (y + .04) * .86]; };
+
+function modeloEscudo() {
+  const m = new Malha(), n = contorno.length - 1;
+  m.superficie(30, 40, (s, u) => {
+    const x = Math.sin(u * Math.PI / 2), a = Math.abs(x);
+    const y = lerp(1.116 + .14 * (2 * a - 1) ** 2, .216 - .85 * Math.sqrt(Math.max(0, 4 - (a + 1) ** 2)), s);
+    return [x, y, abaulado(x, y)];
+  }, (s, u) => [s, u, 0, 0]);
+
+  // aro de prata com quina nos cantos: [quanto entra, altura]
+  const perfil = [[0, -.20], [0, .03], [.03, .10], [.08, .13], [.13, .10], [.165, .04], [.17, -.03]];
+  const praDentro = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], c = Math.hypot(dx, dy); return [dy / c, -dx / c]; };
+  m.superficie(n, 6, (s, u) => {
+    const i = Math.round(s * n), p = contorno[i], [entra, z] = perfil[Math.round((u + 1) * 3)];
+    const a = praDentro(contorno[i ? i - 1 : n - 1], p), b = praDentro(p, contorno[i < n ? i + 1 : 1]);
+    const k = entra / (1 + a[0] * b[0] + a[1] * b[1]);
+    return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k, z];
+  }, (s, u) => [s, u, 1, 0]);
+
+  m.superficie(90, 10, (t, u) => {
+    const [x, y] = noEscudo(t), [x1, y1] = noEscudo(Math.max(t - .004, 0)), [x2, y2] = noEscudo(Math.min(t + .004, 1));
+    const c = Math.hypot(x2 - x1, y2 - y1), r = corpoS(t)[0], an = u * Math.PI, lado = Math.cos(an) * r / c;
+    return [x - (y2 - y1) * lado, y + (x2 - x1) * lado, abaulado(x, y) + r * (.55 + Math.sin(an) * .9)];
+  }, (t, u) => [t, u, 2, 0], true);
+
+  // língua: um risco que abre em dois
+  const [bx, by] = noEscudo(.99), z = abaulado(bx, by) + .06;
+  for (const [x1, y1, x2, y2] of [[0, 0, .15, -.05], [.14, -.045, .26, -.03], [.14, -.045, .23, -.14]]) {
+    const c = Math.hypot(x2 - x1, y2 - y1), px = -(y2 - y1) / c * .016, py = (x2 - x1) / c * .016;
+    m.superficie(2, 1, (s, u) => [bx + lerp(x1, x2, s) + px * u, by + lerp(y1, y2, s) + py * u, z], (s, u) => [s, u, 3, 0]);
+  }
+  return m.geometria();
+}
+
+
+/* ---------- o nome, escrito no ar ---------- */
+
+// cada traço é uma curva que passa pelos pontos; a letra "o" tem altura 1
+const TRACOS = [
+  [[1.18, 1.62], [1.10, 1.95], [.78, 2.15], [.40, 1.98], [.30, 1.58], [.55, 1.22], [.90, .88], [1.02, .45], [.78, .05], [.32, -.04], [-.02, .22], [.06, .52], [.28, .50]],
+  [[1.86, .99], [1.56, .86], [1.40, .48], [1.56, .08], [1.88, .02], [2.10, .38], [2.06, .80], [1.86, .99], [1.86, .82], [2.10, .75], [2.38, .88], [2.60, 1.10]],
+  [[2.60, 1.10], [2.60, .30], [2.58, -.50], [2.52, -1.05]],
+  [[2.60, .10], [2.64, .62], [2.92, 1.02], [3.22, .84], [3.28, .42], [3.08, .04], [2.78, .02], [2.62, .18]],
+  [[3.12, .04], [3.46, .16], [3.76, .80], [3.98, 1.60], [3.98, 2.08], [3.82, 2.16], [3.70, 1.80], [3.68, 1.00], [3.68, .02]],
+  [[3.68, .05], [3.74, .62], [3.98, 1.00], [4.22, .84], [4.24, .40], [4.28, .10], [4.46, 0], [4.68, .22], [4.86, .62], [4.98, 1.02]],
+  [[4.98, 1.02], [4.96, .50], [4.99, .14], [5.16, 0], [5.38, .16], [5.52, .42]],
+  [[6.06, .84], [5.84, 1.00], [5.56, .84], [5.44, .44], [5.58, .06], [5.84, .04], [6.04, .40], [6.10, .98]],
+  [[6.10, 1.02], [6.09, .45], [6.14, .10], [6.34, 0], [6.64, .22], [7.00, .66]]
+];
+const PINGO = [5.02, 1.52];
+const LETRA = { largura: 7.2, inclina: .22, cima: 2.16 };
+const noNome = (x, y) => [(x + y * LETRA.inclina) / LETRA.largura - .5, y / LETRA.largura];
+const caneta = [];   // por onde a ponta passa, do começo ao fim
+
+function modeloNome() {
+  const sorte = sorteio(77), pos = [], traco = [];
+  const curvas = TRACOS.map(t => new T.CatmullRomCurve3(t.map(p => new V3(...noNome(...p), 0)), false, 'centripetal'));
+  const total = curvas.reduce((a, c) => a + c.getLength(), 0);
+  const ponto = (x, y, ordem, tam) => {
+    pos.push(x, y, (sorte() - .5) * .02);
+    traco.push(ordem, sorte(), tam * lerp(.8, 1.25, sorte() ** 3));
+  };
+  let antes = 0;
+  for (const c of curvas) {
+    const comp = c.getLength(), n = Math.round(comp * 420), lista = c.getSpacedPoints(n);
+    for (let i = 0; i <= n; i++) {
+      const p = lista[i], a = lista[Math.max(i - 1, 0)], b = lista[Math.min(i + 1, n)], dx = b.x - a.x, dy = b.y - a.y, m = Math.hypot(dx, dy) || 1;
+      // pena de caligrafia: grossa descendo, fina subindo
+      const grosso = lerp(.0035, .0125, lim(-dy / m)), w = (sorte() * 2 - 1) * grosso;
+      ponto(p.x - dy / m * w, p.y + dx / m * w, (antes + comp * i / n) / total, 1);
+      if (i % 6 === 0) caneta.push([(antes + comp * i / n) / total, p.x, p.y]);
+    }
+    antes += comp;
+  }
+  const [px, py] = noNome(...PINGO);
+  for (let i = 0; i < 44; i++) {
+    const a = i * 2.39996, r = .015 * Math.sqrt(i / 44);
+    ponto(px + Math.cos(a) * r, py + Math.sin(a) * r, 1.02, 1);
+  }
+  caneta.push([1.02, px, py]);
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aTraco', new T.Float32BufferAttribute(traco, 3));
+  return g;
+}
+
+// onde a ponta está quando o nome vai em f (de 0 a 1), já no mundo
+function naPonta(f, p) {
+  let i = 1;
+  while (i < caneta.length - 1 && caneta[i][0] < f) i++;
+  const a = caneta[i - 1], b = caneta[i], k = lim((f - a[0]) / Math.max(b[0] - a[0], 1e-5));
+  return p.set(lerp(a[1], b[1], k), lerp(a[2], b[2], k), .02).applyMatrix4(nome.matrixWorld);
+}
+
+
+/* ---------- onde vai cada flor ---------- */
+
+const MEIO = new V3(0, .02, 0);   // centro da cúpula de flores
+const dirDe = (polar, az) => new V3(Math.sin(polar) * Math.sin(az), Math.cos(polar), Math.sin(polar) * Math.cos(az));
+const giroPara = (dir, giro) => new T.Quaternion().setFromUnitVectors(CIMA, dir)
+  .multiply(new T.Quaternion().setFromAxisAngle(CIMA, giro));
+
+const PINKS = [[0xff84ba, 0xb01c66], [0xff68ac, 0x9e1259], [0xff4e9e, 0x880a50], [0xff94c4, 0xbe2f74]];
+
+function plantar(polar, az, raio, tam, jeito, ergue = .2) {
+  const dir = dirDe(polar, az), olha = dir.clone().addScaledVector(CIMA, ergue).normalize();
+  return { dir: olha, pos: MEIO.clone().addScaledVector(dir, raio), giro: giroPara(olha, ale() * TAU), tam, semente: ale(), abre: 1, polar, az, ...jeito };
+}
+
+const lirios = [[.12, 3.5], ...[0, 1, 2, 3, 4].map(i => [.74, i * TAU / 5]), ...[0, 1, 2, 3, 4].map(i => [1.29, (i + .5) * TAU / 5])]
+  .map(([p, a]) => plantar(p + (ale() - .5) * .05, a + (ale() - .5) * .08, 1.95, lerp(.98, 1.10, ale()), {
+    cor: hex(0xff4a9e), fundo: hex(0xc00f68), nasce: TEMPO.lirios + (1 - p / 1.4) * 1.3 + ale() * .3, raio: .85, alto: .4
+  }));
+
+const rosas = [];
+function rosaEm(p, a, tam, ergue) {
+  const tom = PINKS[rosas.length % PINKS.length];
+  rosas.push(plantar(p, a, 1.62, tam, {
+    cor: hex(tom[0]), fundo: hex(tom[1]), nasce: TEMPO.rosas + (1 - p / 1.5) * 1.3 + ale() * .3, raio: .55, alto: .45
+  }, ergue));
+}
+const longeDe = (d, lista, min) => lista.every(f => d.angleTo(dirDe(f.polar, f.az)) > min);
+// uma em cada ponta do papel, e o resto sorteado nos vãos
+for (let i = 0; i < 5; i++) rosaEm(1.25, i * TAU / 5, .94, .55);
+for (let n = 0; n < 9000 && rosas.length < 34; n++) {
+  const p = Math.acos(lerp(1, .24, ale())), a = ale() * TAU, d = dirDe(p, a);
+  if (longeDe(d, lirios, .33) && longeDe(d, rosas, .34)) rosaEm(p, a, lerp(.84, 1.0, ale()), lerp(.5, .2, suave(.25, .5, Math.cos(p))));
+}
+const flores = [...lirios, ...rosas];
+
+function modeloFolhas() {
+  const m = new Malha();
+  // forro de folhagem na sombra, pra não enxergar através do buquê; nasce da beirada pro topo, depois dos botões
+  m.superficie(12, 24, (s, u) => {
+    const te = s * Math.PI, a = u * Math.PI;
+    return [Math.sin(te) * Math.sin(a) * 1.92, MEIO.y + Math.cos(te) * (te < Math.PI / 2 ? 1.72 : .1), Math.sin(te) * Math.cos(a) * 1.92];
+  }, (s, u) => [s, u, 1, TEMPO.rosas + .6], true);
+  for (let n = 0, k = 0; n < 4000 && k < 44; n++) {
+    const p = Math.acos(lerp(.98, .22, ale())), a = ale() * TAU, dir = dirDe(p, a);
+    if (!longeDe(dir, flores, .25)) continue;
+    const giro = giroPara(dir, ale() * TAU), comp = lerp(.65, 1.05, ale()), larg = lerp(.13, .19, ale()), tomba = lerp(.4, 1.1, ale());
+    // folha que atravessaria uma pétala fica de fora
+    const fura = [.4, .6, .8, 1].some(s => {
+      const [r, h] = arco(.12, tomba, s), v = new V3(0, h * comp, r * comp).applyQuaternion(giro).addScaledVector(dir, 1.60).add(MEIO);
+      return flores.some(f => {
+        const d = v.clone().sub(f.pos), alto = d.dot(f.dir), lado = Math.sqrt(Math.max(0, d.lengthSq() - alto * alto));
+        return alto > (f.raio > .7 ? .12 : .05) && lado < (f.raio > .7 ? .62 : .5) * f.tam;
+      });
+    });
+    if (fura) continue;
+    k++;
+    const nasce = TEMPO.folhas + .2 + ale() * .8;
+    m.superficie(8, 4, (s, u) => {
+      const [r, h] = arco(.12, tomba, s), w = larg * Math.pow(Math.sin(Math.PI * Math.pow(lim(s, .002, .998), .7)), .9) + .004;
+      const v = new V3(u * w, h * comp + Math.abs(u) * w * .3, r * comp).applyQuaternion(giro);
+      return v.addScaledVector(dir, 1.60).add(MEIO).toArray();
+    }, (s, u) => [s, u, 0, nasce]);
+  }
+  return m.geometria();
+}
+
+
+/* ---------- shaders do que é sólido ---------- */
+
+const comum = {
+  uT: { value: 0 }, uFaixa: { value: new T.Vector2(1, 30) }, uPomo: { value: new V3(0, 99, 0) },
+  uClaraoCor: { value: new V3() }, uClaraoDir: { value: new V3(0, 1, 0) }
+};
+const material = (vertexShader, fragmentShader, uniforms = {}, jeito = {}) => new T.ShaderMaterial({
+  glslVersion: T.GLSL3, vertexShader, fragmentShader, uniforms: { ...comum, ...uniforms }, side: T.DoubleSide, ...jeito
+});
+
+const LUZ = `
+precision highp sampler2D;
+uniform float uT;
+uniform vec2 uFaixa;
+uniform vec3 uPomo, uClaraoCor, uClaraoDir;
+out vec4 saida;
+
+float azar(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+vec3 iluminar(vec3 base, vec3 n, vec3 p, float sombra) {
+  vec3 v = normalize(cameraPosition - p);
+  if (dot(n, v) < 0.) n = -n;
+  float chave = .5 + .5 * dot(n, vec3(-.424, .707, .566));
+  float luz = .20 + .14 * (.5 + .5 * n.y) + .22 * max(dot(n, vec3(.74, .16, .65)), 0.) + .80 * chave * chave;
+  luz = min(luz, 1.06) * mix(.75, 1., sombra);
+  // quanto mais escuro, mais viva a cor
+  vec3 c = pow(max(base, 0.), vec3(1. + 1.3 * (1. - min(luz, 1.)))) * luz;
+  c += mix(base, vec3(.75, .95, .88), .45) * pow(1. - max(dot(n, v), 0.), 3.) * .32;
+  // o pomo ilumina o que está perto dele
+  vec3 l = uPomo - p;
+  c += base * vec3(1., .76, .32) * max(.3 + .7 * dot(n, normalize(l)), 0.) * 1.3 / (1. + dot(l, l) * 2.4);
+  // e cada fogo pinta o buquê com a cor dele
+  c += (base * .75 + .05) * uClaraoCor * max(.25 + .75 * dot(n, uClaraoDir), 0.);
+  return c * sombra;
+}
+
+vec3 nascendo(vec3 c, float idade) { return mix(c, vec3(1., .90, .70), .85 * exp(-2.6 * idade)); }
+
+// a cor vai no rgb e a distância da câmera vai no alfa (0 = céu vazio)
+void gravar(vec3 c) {
+  float d = (1. / gl_FragCoord.w - uFaixa.x) / (uFaixa.y - uFaixa.x);
+  saida = vec4(c, 1. - .97 * clamp(d, 0., 1.));
+}`;
+
+const matFlor = material(`
+in vec3 p0, p1, p2, n0, n1, n2;
+in vec4 aDados, iPos, iGiro, iCor, iFundo;
+in vec2 iVida;
+uniform float uT;
+out vec4 vDados;
+out vec3 vN, vP, vCor, vFundo;
+out float vIdade, vAlto, vSemente;
+vec3 gira(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+void main() {
+  float t = uT - iCor.a;
+  float tam = t <= 0. ? 0. : 1. - exp(-5.5 * t) * cos(7. * t);
+  float ab = iVida.x * smoothstep(.2, 2., t);
+  // ao toque a flor fecha e abre de novo
+  float q = uT - iVida.y;
+  ab *= 1. - .85 * smoothstep(0., .3, q) * (1. - smoothstep(.55, 1.9, q));
+  ab += .025 * sin(uT * 1.3 + iFundo.a * 6.283) * iVida.x;
+  float a = 2. * (ab - .5) * (ab - 1.), b = 4. * ab * (1. - ab), c = 2. * ab * (ab - .5);
+  vec3 l = iPos.xyz + gira(iGiro, (p0 * a + p1 * b + p2 * c) * iPos.w * tam);
+  vec4 w = modelMatrix * vec4(l, 1.);
+  vDados = aDados; vCor = iCor.rgb; vFundo = iFundo.rgb; vSemente = iFundo.a; vIdade = t;
+  vAlto = length(l - vec3(0., .02, 0.));
+  vN = mat3(modelMatrix) * gira(iGiro, n0 * a + n1 * b + n2 * c);
+  vP = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`, LUZ + `
+in vec4 vDados;
+in vec3 vN, vP, vCor, vFundo;
+in float vIdade, vAlto, vSemente;
+void main() {
+  if (vIdade <= 0.) discard;
+  float s = vDados.x, u = vDados.y, parte = vDados.z, e = abs(u), sombra = 1.;
+  vec3 n = normalize(vN), c;
+  bool costas = dot(n, cameraPosition - vP) < 0.;
+  if (parte < .5) {
+    // pétala de lírio: borda branca, meio pink, pintas e garganta clara
+    float borda = smoothstep(.42, .92, e + .35 * smoothstep(.72, 1., s));
+    c = mix(vCor, vec3(1., .94, .97), borda);
+    c = mix(c, vFundo, .6 * (1. - smoothstep(0., .4, e)) * smoothstep(.15, .4, s) * (1. - smoothstep(.6, .95, s)));
+    vec2 g = vec2(s * 15., u * 3.2 + 9.), id = floor(g), f = fract(g) - .5;
+    float h = azar(id + floor(vDados.w) * 7. + vSemente);
+    if (h > .4 && s > .14 && s < .66 && e < .8) c = mix(c, vec3(.52, .02, .25), smoothstep(.34, .16, length(f - (vec2(h, fract(h * 17.)) - .5) * .4)));
+    c = mix(vec3(.93, .97, .70), c, smoothstep(.04, .26, s));
+    if (costas) c = mix(c, vec3(1., .50, .76), .7) * 1.25;
+    sombra = mix(.45, 1., smoothstep(0., .4, s));
+  } else if (parte < 1.5) c = vec3(.82, .95, .62);
+  else if (parte < 2.5) c = vec3(.96, .47, .07);
+  else if (parte < 3.5) c = vec3(.66, .10, .36);
+  else {
+    c = mix(vFundo, vCor, smoothstep(.3, .92, s));
+    c = mix(c, vec3(1., .80, .90), .40 * smoothstep(.84, 1., s));
+    sombra = mix(.25, 1., smoothstep(.28, .9, s));
+  }
+  sombra *= mix(.30, 1., smoothstep(1.55, 2.2, vAlto));
+  c = iluminar(c, n, vP, sombra);
+  // gotinhas de brilho
+  vec2 g = vec2(s * 11., u * 4. + 9.), gf = fract(g) - .5;
+  float b = azar(floor(g) + vSemente * 91. + floor(vDados.w * 13.));
+  if (parte != 1. && b > .94) c += pow(.5 + .5 * sin(uT * 2.6 + b * 900.), 8.) * exp(-dot(gf, gf) * 40.) * 1.2;
+  gravar(nascendo(c, vIdade));
+}`);
+
+const SOLIDO = `
+in vec4 aDados;
+out vec4 vDados;
+out vec3 vN, vP, vL;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.);
+  vDados = aDados; vN = mat3(modelMatrix) * normal; vP = w.xyz; vL = position;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+const matPapel = material(SOLIDO, LUZ + `
+in vec4 vDados;
+in vec3 vN, vP, vL;
+uniform vec2 uSobe;
+void main() {
+  float idade = uT - uSobe.x - (vL.y + 3.9) / 4.5 * uSobe.y - (azar(floor(vec2(vDados.y * 16., vDados.x * 60.))) - .5) * .45;
+  if (idade < 0.) discard;
+  vec3 n = normalize(vN);
+  bool fora = dot(n, cameraPosition - vP) > 0.;
+  vec3 verde = mix(vec3(.04, .40, .25), vec3(.12, .74, .47), smoothstep(.1, 1., vDados.x));
+  vec3 prata = vec3(.70, .88, .82);
+  // escamas de cobra, que somem onde ficariam miúdas demais
+  vec2 g = vec2(vDados.y * 3.1831, vDados.x * 9.), q = vec2(g.x + g.y, g.x - g.y), e = fract(q), l = abs(e - .5);
+  float fino = max(fwidth(q.x), fwidth(q.y)), escama = (1. - smoothstep(.22, .45, fino)) * smoothstep(.28, .40, vDados.x);
+  float risco = escama * smoothstep(.47 - fino, .49, max(l.x, l.y));
+  if (vDados.z < .5) verde *= 1. + .55 * escama * (e.x - e.y) * .5;
+  vec3 c = vDados.z < .5 ? (fora ? verde : verde * .7) : (fora ? mix(verde, prata, .45) : mix(verde, prata, .6));
+  float sombra = fora ? mix(.55, 1., smoothstep(0., .12, abs(vDados.x - .245))) : .75;
+  c = iluminar(c, n, vP, sombra);
+  if (vDados.z < .5 && fora) c += vec3(.06, .22, .15) * risco;
+  c = mix(c, vec3(.80, .95, .90), smoothstep(.966, .980, vDados.w));
+  gravar(nascendo(c, idade));
+}`, { uSobe: { value: new T.Vector2(TEMPO.papel, TEMPO.papelDura) } });
+
+const matFolha = material(SOLIDO, LUZ + `
+in vec4 vDados;
+in vec3 vN, vP, vL;
+float canto(vec3 i) { return azar(i.xy + i.z * 37.); }
+float ruido(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3. - 2. * f);
+  vec2 o = vec2(0., 1.);
+  return mix(mix(mix(canto(i), canto(i + o.yxx), f.x), mix(canto(i + o.xyx), canto(i + o.yyx), f.x), f.y),
+    mix(mix(canto(i + o.xxy), canto(i + o.yxy), f.x), mix(canto(i + o.xyy), canto(i + o.yyy), f.x), f.y), f.z);
+}
+void main() {
+  bool forro = vDados.z > .5;
+  float idade = uT - vDados.w - (forro ? 1.2 * (1. - min(vDados.x * 2., 1.)) + .7 * ruido(vL * 6.) : vDados.x * .5);
+  if (idade < 0.) discard;
+  if (forro) {
+    float folha = smoothstep(.46, .72, ruido(vL * vec3(8., 4.5, 8.)) * .75 + ruido(vL * 15.) * .25);
+    gravar(mix(vec3(.008, .045, .028), vec3(.04, .22, .12), folha));
+    return;
+  }
+  vec3 c = mix(vec3(.05, .36, .20), vec3(.14, .55, .30), vDados.x);
+  c = mix(c, vec3(.45, .80, .52), .6 * smoothstep(.22, 0., abs(vDados.y)));
+  gravar(nascendo(iluminar(c, normalize(vN), vP, mix(.3, 1., smoothstep(.1, .8, vDados.x))), idade));
+}`);
+
+const matCobra = material(`
+in vec4 aDados;
+uniform float uT;
+out vec4 vDados;
+out vec3 vN, vP;
+void main() {
+  // o corpo respira e a cabeça balança
+  float cabeca = smoothstep(.80, 1., aDados.x);
+  vec3 p = position;
+  float g = .16 * sin(uT * 1.1) * cabeca + .05 * sin(uT * 2.3 + 1.) * cabeca;
+  p.xz = mat2(cos(g), -sin(g), sin(g), cos(g)) * p.xz;
+  p.y += .025 * sin(aDados.x * 40. - uT * 2.4) * smoothstep(.1, .3, aDados.x) + .05 * sin(uT * .9) * cabeca;
+  vec4 w = modelMatrix * vec4(p, 1.);
+  vDados = aDados; vN = mat3(modelMatrix) * normal; vP = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`, LUZ + `
+in vec4 vDados;
+in vec3 vN, vP;
+uniform float uNasce;
+void main() {
+  float idade = uT - uNasce - vDados.x * 1.1;
+  if (idade < 0.) discard;
+  float t = vDados.x, a = abs(vDados.y);
+  vec3 c = mix(vec3(.78, .90, .90), vec3(.30, .52, .47), smoothstep(.1, .8, sin(t * 150.) * .5 + .5) * smoothstep(.55, .1, a) * step(t, .95));
+  c = iluminar(c, normalize(vN), vP, 1.) * 1.15;
+  if (length(vec2((t - .981) / .0044, (a - .31) / .10)) < 1.) c = vec3(.15, 1., .50);
+  gravar(nascendo(c, idade));
+}`, { uNasce: { value: TEMPO.cobra } });
+
+const matPomo = material(`
+in vec4 aDados;
+uniform float uT, uBate;
+out vec4 vDados;
+out vec3 vN, vP, vL;
+void main() {
+  vec3 p = position, n = normal;
+  if (aDados.z > .5) {
+    float a = aDados.w * (.15 + .62 * sin(uBate)), c = cos(a), s = sin(a);
+    vec2 o = vec2(aDados.w * .13, .05);
+    p.xy = mat2(c, s, -s, c) * (p.xy - o) + o;
+    n.xy = mat2(c, s, -s, c) * n.xy;
+  }
+  vec4 w = modelMatrix * vec4(p, 1.);
+  vDados = aDados; vN = mat3(modelMatrix) * n; vP = w.xyz; vL = position;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`, LUZ + `
+in vec4 vDados;
+in vec3 vN, vP, vL;
+void main() {
+  vec3 c;
+  if (vDados.z < .5) {
+    vec3 n = normalize(vN), v = normalize(cameraPosition - vP);
+    float traco = smoothstep(.022, .008, abs(abs(vL.y) - .055)) * .5;
+    float luz = .55 + .55 * dot(n, vec3(-.424, .707, .566));
+    c = vec3(1., .70, .17) * (.35 + luz) * (1. - traco);
+    c += vec3(1., .92, .7) * pow(max(dot(n, normalize(vec3(-.424, .707, .566) + v)), 0.), 24.) * 1.4;
+  } else {
+    c = mix(vec3(1., .86, .52), vec3(.92, .98, 1.), smoothstep(0., .4, vDados.x)) * (.72 + .28 * abs(vDados.y));
+  }
+  gravar(c);
+}`, { uBate: { value: 0 } });
+
+
+const NUNCA = 1e6;
+const matEscudo = material(SOLIDO, LUZ + `
+in vec4 vDados;
+in vec3 vN, vP, vL;
+uniform float uNasce;
+void main() {
+  float parte = vDados.z, idade = uT - uNasce - length(vL.xy) * .5 - azar(floor(vL.xy * 14.)) * .45, sombra = 1., metal = 1.;
+  if (idade < 0.) discard;
+  vec3 n = normalize(vN), v = normalize(cameraPosition - vP), c;
+  if (parte < .5) {
+    // um lado claro e outro escuro, com as mesmas escamas do papel
+    vec2 q = vec2(vL.x * 3.6 + vL.y * 2.7, vL.x * 3.6 - vL.y * 2.7), e = fract(q), l = abs(e - .5);
+    float fino = max(fwidth(q.x), fwidth(q.y)), escama = 1. - smoothstep(.22, .45, fino);
+    c = mix(vec3(.10, .66, .41), vec3(.03, .36, .22), smoothstep(-.012, .012, vL.x));
+    c *= 1. + .45 * escama * (e.x - e.y) * .5;
+    c += vec3(.05, .20, .13) * escama * smoothstep(.46 - fino, .49, max(l.x, l.y));
+    metal = .25;
+  } else if (parte < 1.5) c = vec3(.74, .90, .86);
+  else if (parte < 2.5) {
+    c = mix(vec3(.84, .95, .94), vec3(.36, .58, .52), smoothstep(.2, .9, sin(vDados.x * 95.) * .5 + .5) * smoothstep(.25, .6, abs(abs(vDados.y) - .5) * 2.) * step(vDados.x, .88));
+  } else { c = vec3(1., .34, .60); metal = 0.; }
+  c = iluminar(c, n, vP, sombra);
+  if (dot(n, v) < 0.) n = -n;
+  c += vec3(.92, 1., .97) * pow(max(dot(n, normalize(vec3(-.424, .707, .566) + v)), 0.), 22.) * .7 * metal;
+  if (parte > 1.5 && parte < 2.5 && length(vec2((vDados.x - .942) / .013, (vDados.y - .34) / .085)) < 1.) c = vec3(.10, 1., .45);
+  gravar(nascendo(c, idade));
+}`, { uNasce: { value: semMovimento ? 0 : NUNCA } });
+
+
+/* ---------- monta a cena ---------- */
+
+const cena = new T.Scene(), buque = new T.Group(), cobra = new T.Group(), pomo = new T.Group();
+const escudo = new T.Group(), nome = new T.Group();   // o nome é feito de faíscas, fica fora da cena sólida
+cena.add(buque, pomo, escudo);
+buque.add(cobra);
+
+const solido = (geometria, mat, pai) => {
+  const m = new T.Mesh(geometria, mat);
+  m.frustumCulled = false;
+  pai.add(m);
+  return m;
+};
+solido(modeloPapel(), matPapel, buque);
+solido(modeloFolhas(), matFolha, buque);
+solido(modeloCobra(), matCobra, cobra);
+solido(modeloPomo(), matPomo, pomo);
+solido(modeloEscudo(), matEscudo, escudo);
+
+// uma flor modelada, várias plantadas
+function canteiro(modelo, lista) {
+  const g = new T.InstancedBufferGeometry();
+  for (const nome in modelo.attributes) g.setAttribute(nome, modelo.attributes[nome]);
+  g.setIndex(modelo.index);
+  g.instanceCount = lista.length;
+  const por = (nome, t, f) => g.setAttribute(nome, new T.InstancedBufferAttribute(new Float32Array(lista.flatMap(f)), t));
+  por('iPos', 4, f => [f.pos.x, f.pos.y, f.pos.z, f.tam]);
+  por('iGiro', 4, f => [f.giro.x, f.giro.y, f.giro.z, f.giro.w]);
+  por('iCor', 4, f => [...f.cor, f.nasce]);
+  por('iFundo', 4, f => [...f.fundo, f.semente]);
+  por('iVida', 2, f => [f.abre, -100]);
+  lista.forEach((f, i) => { f.vida = g.attributes.iVida; f.i = i; });
+  solido(g, matFlor, buque);
+}
+canteiro(modeloLirio(), lirios);
+canteiro(modeloRosa(), rosas);
+
+
+/* ---------- voo do pomo ---------- */
+
+// montando: [segundo, volta em radianos, altura, raio]
+const rota = curva([[0, -1.3, -.4, 6.4], [.8, .5, -2.2, 2.3], [1.8, 2.9, -1.6, 2.3], [2.8, 5.2, -.1, 2.7],
+  [3.8, 7.6, 1.3, 2.75], [4.8, 9.9, 2.4, 2.6], [5.8, 12.2, 3.0, 2.4], [6.8, 13.7, 2.6, 2.6]]);
+
+function ondePomo(t, p) {
+  const [a, y, r] = rota(Math.min(t, 6.8));
+  p.set(Math.sin(a) * r, y, Math.cos(a) * (r + .35));
+  if (t > 6) {
+    // livre: dá voltas, para no ar, dispara e de vez em quando sobe pra rodear o escudo
+    const l = t - 6, v = 13.2 + l * .55 + 1.1 * Math.sin(l * .37), x = Math.sin(v) * Math.min(tela.meiaL - .75, 4.1), z = Math.cos(v) * 3.15;
+    const sobe = suave(.1, .7, Math.sin((l - 9) * .14)), ginga = Math.sin(l * .63 + 1.2), treme = .2 * Math.sin(l * 2.7);
+    // em tela estreita a volta passa rente às flores, então ele levanta dos lados
+    const baixo = 1.05 + .5 * ginga + 1.35 * suave(2.9, 2.35, Math.hypot(x, z)), alto = tela.alvoY + tela.escudoY * Math.cos(ALTO) + .5 * ginga;
+    livre.set(x, lerp(baixo, alto, sobe) + treme, z);
+    p.lerp(livre, suave(6, 7.4, t));
+  }
+  // escreve o nome dela e volta a voar
+  if (t > TEMPO.nome - 1.1 && t < TEMPO.livre + 1.4) {
+    p.lerp(naPonta((t - TEMPO.nome) / TEMPO.nomeDura, livre), suave(TEMPO.nome - 1.1, TEMPO.nome, t) * (1 - suave(TEMPO.livre + .1, TEMPO.livre + 1.4, t)));
+  }
+  return p;
+}
+const livre = new V3();
+
+
+/* ---------- tela, câmera e grade de letras ---------- */
+
+const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+renderer.autoClear = false;
+renderer.setPixelRatio(1);
+
+const LONGE = 15, ALTO = .29;                          // distância normal da câmera e quanto ela olha de cima
+const cam = new T.PerspectiveCamera(30, 1, .5, 80);     // tela
+const camLetras = new T.PerspectiveCamera(30, 1, .5, 80);   // grade de letras
+const camParada = new T.PerspectiveCamera(30, 1, .5, 80);   // a de sempre, sem chegar perto
+const tela = { w: 1, h: 1, dpr: 1, meiaL: 3, meiaA: 4, alvoY: 0, retrato: true, nomeY: 0, nomeT: 1, escudoY: 0, escudoT: 1 };
+const letra = { w: 6, h: 10 }, grade = { c: 1, l: 1 };
+const alvos = {};
+let tetoDpr = 3;
+
+const ABC = ' ·abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const texto = FEITICOS.join(' ') + ' ';
+const tTexto = new T.DataTexture(new Uint8Array([...texto].map(c => c === ' ' ? 0 : c.charCodeAt(0) - 96)), texto.length, 1, T.RedFormat);
+tTexto.needsUpdate = true;
+
+function desenharAbc() {
+  const c = document.createElement('canvas');
+  c.width = ABC.length * letra.w;
+  c.height = letra.h;
+  const x = c.getContext('2d');
+  x.font = `700 ${letra.w / .6}px ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace`;
+  x.textAlign = 'center';
+  x.fillStyle = '#fff';
+  [...ABC].forEach((ch, i) => {
+    x.save();
+    x.beginPath();
+    x.rect(i * letra.w, 0, letra.w, letra.h);
+    x.clip();
+    x.fillText(ch, (i + .5) * letra.w, letra.h * .76);
+    x.restore();
+  });
+  const t = new T.CanvasTexture(c);
+  t.flipY = false;
+  t.generateMipmaps = false;
+  t.minFilter = t.magFilter = T.NearestFilter;
+  return t;
+}
+
+function olhar(c, alvo, alto, d) {
+  c.position.set(alvo.x, alvo.y + Math.sin(alto) * d, alvo.z + Math.cos(alto) * d);
+  c.lookAt(alvo);
+  c.updateMatrixWorld();
+}
+
+function medir() {
+  const W = innerWidth || 1, H = innerHeight || 1;
+  tela.dpr = Math.min(devicePixelRatio || 1, tetoDpr);
+  tela.w = Math.max(1, Math.round(W * tela.dpr));
+  tela.h = Math.max(1, Math.round(H * tela.dpr));
+  tela.retrato = W < H * 1.4;
+  renderer.setSize(tela.w, tela.h, false);
+
+  // de baixo pra cima: buquê, nome e escudo; em tela comprida os dois de cima crescem
+  const prop = tela.w / tela.h;
+  tela.meiaA = Math.max(5.6, 3.08 / prop);
+  tela.meiaL = tela.meiaA * prop;
+  const folga = lim((tela.meiaA - 5.6) / 1.07);
+  tela.alvoY = (tela.meiaA - lerp(.62, 1.15, folga) - 3.61) / Math.cos(ALTO);
+  tela.nomeT = lerp(3.4, 4.3, folga);
+  tela.nomeY = 2.79 - tela.alvoY * Math.cos(ALTO) + tela.nomeT * .135;
+  tela.nomeTopo = tela.nomeY + tela.nomeT * LETRA.cima / LETRA.largura;
+  tela.escudoT = lerp(2.3, 3.1, folga) / 2.512;
+  tela.escudoY = tela.nomeTopo + lerp(.03, .12, folga) + 1.256 * tela.escudoT;
+
+  // a letra acompanha o tamanho do desenho
+  letra.w = Math.max(4, Math.round((Math.min(W, H) < 560 ? 2.7 : lim(H / tela.meiaA * .028, 3.6, 5)) * tela.dpr));
+  letra.h = Math.round(letra.w * 1.72);
+  grade.c = Math.ceil(tela.w / letra.w);
+  grade.l = Math.ceil(tela.h / letra.h);
+
+  for (const c of [cam, camLetras, camParada]) c.fov = Math.atan(tela.meiaA / LONGE) * 360 / Math.PI;
+  cam.aspect = camParada.aspect = prop;
+  cam.updateProjectionMatrix();
+  camParada.updateProjectionMatrix();
+  olhar(camParada, new V3(0, tela.alvoY, 0), ALTO, LONGE);
+  camLetras.setViewOffset(tela.w, tela.h, 0, tela.h - grade.l * letra.h, grade.c * letra.w, grade.l * letra.h);
+
+  for (const nome in alvos) [alvos[nome]].flat().forEach(a => a.dispose());
+  const novo = (w, h, jeito) => new T.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)),
+    { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false, stencilBuffer: false, ...jeito });
+  const macio = { minFilter: T.LinearFilter, magFilter: T.LinearFilter };
+  alvos.cena = novo(grade.c * 3, grade.l * 3, { depthBuffer: true });
+  alvos.liso = novo(grade.c * 3, grade.l * 3, macio);
+  alvos.letras = novo(grade.c, grade.l);
+  alvos.fogos = [novo(grade.c, grade.l), novo(grade.c, grade.l)];
+  alvos.perto = [novo(grade.c, grade.l, macio), novo(grade.c, grade.l, macio)];
+  alvos.longe = [novo(grade.c / 3, grade.l / 3, macio), novo(grade.c / 3, grade.l / 3, macio)];
+
+  if (matTela.uniforms.tAbc.value) matTela.uniforms.tAbc.value.dispose();
+  matTela.uniforms.tAbc.value = desenharAbc();
+  matTela.uniforms.uLetra.value.set(letra.w, letra.h);
+  matTela.uniforms.uGrade.value.set(grade.c, grade.l);
+  pontos.uTela.value.set(tela.w, tela.h);
+  pontos.uLetra.value.set(letra.w, letra.h);
+  pontos.uDpr.value = tela.dpr;
+  letreiro.uPx.value = tela.h / tela.meiaA / 2 * .085;
+}
+
+
+/* ---------- da cena em 3D para letras ---------- */
+
+const INTEIRO = `
+out vec2 vUv;
+void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }`;
+const folhaTela = new T.Mesh(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)));
+folhaTela.frustumCulled = false;
+const cenaTela = new T.Scene(), camNula = new T.Camera();
+cenaTela.add(folhaTela);
+function passe(mat, alvo) {
+  folhaTela.material = mat;
+  renderer.setRenderTarget(alvo);
+  renderer.render(cenaTela, camNula);
+}
+const filtro = (fs, uniforms) => material(INTEIRO, 'precision highp sampler2D;\nin vec2 vUv;\nout vec4 saida;\n' + fs, uniforms, { depthTest: false, depthWrite: false });
+
+// o que está atrás de uma borda escurece, e as pétalas se separam
+const matSombra = filtro(`
+uniform sampler2D tCena;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), fim = textureSize(tCena, 0) - 1;
+  vec4 c = texelFetch(tCena, p, 0);
+  if (c.a < .01) { saida = vec4(0.); return; }
+  float s = 0., total = 0.;
+  for (int i = 0; i < 16; i++) {
+    float r = 1.4 + float(i) * .42, a = float(i) * 2.39996, peso = 1.6 - r * .14;
+    float v = texelFetch(tCena, clamp(p + ivec2(round(vec2(cos(a), sin(a) * .58) * r)), ivec2(0), fim), 0).a;
+    s += peso * clamp((v - c.a - .012) * 16., 0., 1.);
+    total += peso;
+  }
+  saida = vec4(c.rgb * (1. - .78 * smoothstep(0., .62, s / total)), c.a);
+}`, { tCena: { value: null } });
+
+// nove amostras viram a cor de uma letra
+const matReduz = filtro(`
+uniform sampler2D tCena;
+void main() {
+  ivec2 c = ivec2(gl_FragCoord.xy) * 3;
+  vec4 a[9];
+  float perto = 0.;
+  for (int i = 0; i < 9; i++) { a[i] = texelFetch(tCena, c + ivec2(i % 3, i / 3), 0); perto = max(perto, a[i].a); }
+  vec3 frente = vec3(0.), todos = vec3(0.);
+  float nf = 0., nt = 0.;
+  for (int i = 0; i < 9; i++) {
+    if (a[i].a < .01) continue;
+    todos += a[i].rgb; nt += 1.;
+    if (a[i].a > perto - .03) { frente += a[i].rgb; nf += 1.; }
+  }
+  if (nt < 2.) { saida = vec4(0.); return; }
+  vec3 cor = nf > 2. ? frente / nf : todos / nt;
+  saida = vec4(cor, perto);
+}`, { tCena: { value: null } });
+
+// o rastro dos fogos vai apagando
+const matRastro = filtro(`
+uniform sampler2D tAntes;
+uniform float uResta;
+void main() { saida = vec4(max(texelFetch(tAntes, ivec2(gl_FragCoord.xy), 0).rgb * uResta - .004, 0.), 1.); }`,
+{ tAntes: { value: null }, uResta: { value: .9 } });
+
+const matClaro = filtro(`
+uniform sampler2D tLetras, tFogos;
+void main() {
+  ivec2 c = ivec2(gl_FragCoord.xy);
+  vec4 b = texelFetch(tLetras, c, 0);
+  saida = vec4(b.a > .01 ? b.rgb * smoothstep(.72, 1.25, max(b.r, max(b.g, b.b))) : texelFetch(tFogos, c, 0).rgb * 1.5, 1.);
+}`, { tLetras: { value: null }, tFogos: { value: null } });
+
+const matBorra = filtro(`
+uniform sampler2D tFonte;
+uniform vec2 uPasso;
+void main() {
+  float p[5] = float[5](.2042, .1802, .1238, .0663, .0276);
+  vec3 c = texture(tFonte, vUv).rgb * p[0];
+  for (int i = 1; i < 5; i++) c += (texture(tFonte, vUv + uPasso * float(i)).rgb + texture(tFonte, vUv - uPasso * float(i)).rgb) * p[i];
+  saida = vec4(c, 1.);
+}`, { tFonte: { value: null }, uPasso: { value: new T.Vector2() } });
+
+const matTela = filtro(`
+uniform sampler2D tLiso, tLetras, tFogos, tPerto, tLonge, tAbc, tTexto;
+uniform vec2 uLetra, uGrade;
+uniform int uTam;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), tl = ivec2(uLetra), c = p / tl, d = p - c * tl;
+  vec4 b = texelFetch(tLetras, c, 0);
+  bool tem = b.a > .01;
+  vec3 cor = tem ? b.rgb : texelFetch(tFogos, c, 0).rgb;
+  float luz = dot(cor, vec3(.35, .50, .15));
+  int l = int(texelFetch(tTexto, ivec2((c.x + (int(uGrade.y) - c.y) * 47) % uTam, 0), 0).r * 255. + .5);
+  // claro vira maiúscula, médio vira minúscula, escuro vira ponto
+  int g = l == 0 || luz < .06 ? 1 : luz > .42 ? l + 27 : l + 1;
+  float tinta = texelFetch(tAbc, ivec2(g * tl.x + d.x, tl.y - 1 - d.y), 0).a;
+  vec2 uv = gl_FragCoord.xy / (uLetra * uGrade);
+  vec3 liso = texture(tLiso, uv).rgb;
+  vec3 x = tem ? liso * .66 + mix(cor, liso, .65) * tinta * .46 : liso * .66 + cor * tinta * 2.1;
+  x += texture(tPerto, uv).rgb * .38 + texture(tLonge, uv).rgb * .50;
+  float forte = max(x.r, max(x.g, x.b));
+  if (forte > 1.) x = mix(x / forte, vec3(1.), min((forte - 1.) * .22, .55));
+  x += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.;
+  saida = vec4(x, 1.);
+}`, {
+  tLiso: { value: null }, tLetras: { value: null }, tFogos: { value: null }, tPerto: { value: null }, tLonge: { value: null }, tAbc: { value: null },
+  tTexto: { value: tTexto }, uTam: { value: texto.length }, uLetra: { value: new T.Vector2() }, uGrade: { value: new T.Vector2() }
+});
+
+
+/* ---------- poeira, faíscas e brilhos ---------- */
+
+const pontos = {
+  tLetras: { value: null }, uTela: { value: new T.Vector2() }, uLetra: { value: new T.Vector2() },
+  uDpr: { value: 1 }, uAgora: { value: 0 }, uBuque: { value: buque.matrixWorld }
+};
+const PONTO = `
+precision highp sampler2D;
+uniform float uT, uAgora, uDpr;
+uniform vec2 uFaixa, uTela, uLetra;
+uniform sampler2D tLetras;
+uniform mat4 uBuque;
+out vec3 vCor;
+out float vLuz;
+void sumir() { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; vLuz = 0.; vCor = vec3(0.); }
+// verdadeiro quando o buquê está na frente do ponto
+bool coberto(vec4 clip, float folga) {
+  vec2 px = (clip.xy / clip.w * .5 + .5) * uTela;
+  float a = texelFetch(tLetras, ivec2(px / uLetra), 0).a;
+  return a > 1. - .97 * clamp((clip.w - uFaixa.x) / (uFaixa.y - uFaixa.x), 0., 1.) + folga;
+}`;
+const somar = { transparent: true, side: T.FrontSide, depthTest: false, depthWrite: false, blending: T.AdditiveBlending };
+const maior = { ...somar, blending: T.CustomBlending, blendEquation: T.MaxEquation, blendSrc: T.OneFactor, blendDst: T.OneFactor };
+
+// poeira: sai do pomo e vira papel, folha e flor
+function modeloPoeira() {
+  const sai = [], chega = [], cor = [], parte = [], p = new V3();
+  const grao = (x, y, z, quando, c) => {
+    const voo = lerp(.65, 1.25, ale()), t = Math.max(.02, quando - voo);
+    ondePomo(t, p);
+    sai.push(p.x + (ale() - .5) * .2, p.y + (ale() - .5) * .2, p.z + (ale() - .5) * .2);
+    chega.push(x, y, z, Math.max(quando, t + .5));
+    cor.push(...c, ale());
+    parte.push(t);
+  };
+  for (let i = 0; i < 6200; i++) {
+    const camada = ale() < .55 ? 0 : 1, [x, y, z] = pontoPapel(Math.sqrt(ale()), ale() * TAU, camada);
+    grao(x, y, z, TEMPO.papel + (y + 3.9) / 4.5 * TEMPO.papelDura + (ale() - .5) * .3, camada ? [.70, 1, .88] : [.30, .95, .62]);
+  }
+  for (const f of flores) for (let i = 0; i < 125; i++) {
+    const d = new V3(ale() - .5, ale() - .5, ale() - .5).multiplyScalar(f.raio * 1.1).add(f.pos).addScaledVector(f.dir, .25);
+    grao(d.x, d.y, d.z, f.nasce + ale() * .7, f.cor);
+  }
+  for (let i = 0; i < 500; i++) {
+    const t = ale(), q = pontoCobra(t);
+    grao(q.x, q.y, q.z, TEMPO.cobra + t * 1.1, [.85, 1, .97]);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(sai, 3));
+  g.setAttribute('aChega', new T.Float32BufferAttribute(chega, 4));
+  g.setAttribute('aCor', new T.Float32BufferAttribute(cor, 4));
+  g.setAttribute('aParte', new T.Float32BufferAttribute(parte, 1));
+  return g;
+}
+
+const matPoeira = material(PONTO + `
+in vec4 aChega, aCor;
+in float aParte;
+float azar(float x) { return fract(sin(x * 127.1) * 43758.5453); }
+void main() {
+  float p = (uT - aParte) / (aChega.w - aParte);
+  if (p <= 0. || p >= 1.15) { sumir(); return; }
+  float e = min(p, 1.), junta = pow(e, 2.6), s = aCor.a * 97.;
+  vec3 solto = position + (vec3(azar(s), azar(s + 1.), azar(s + 2.)) - .5) * 1.9 * (1. - exp(-3. * e)) - vec3(0., .4 * e, 0.);
+  vec4 clip = projectionMatrix * viewMatrix * vec4(mix(solto, (uBuque * vec4(aChega.xyz, 1.)).xyz, junta), 1.);
+  if (coberto(clip, .05)) { sumir(); return; }
+  gl_Position = clip;
+  float forte = step(.93, azar(s + 3.));
+  gl_PointSize = uDpr * (1.7 + 2.6 * forte);
+  vCor = mix(vec3(1., .80, .42), aCor.rgb, junta);
+  vLuz = smoothstep(0., .06, p) * (1. - smoothstep(1., 1.15, p)) * (.55 + .45 * azar(s + 4.) + forte);
+}`, `
+in vec3 vCor;
+in float vLuz;
+out vec4 saida;
+void main() {
+  vec2 d = gl_PointCoord * 2. - 1.;
+  saida = vec4(vCor * vLuz * 2. * exp(-dot(d, d) * 2.2), 1.);
+}`, pontos, somar);
+
+// faíscas: fila circular usada pelos fogos e pelo rastro do pomo
+const FILA = 4600;
+const gFaisca = new T.BufferGeometry();
+const fPos = new T.BufferAttribute(new Float32Array(FILA * 3), 3), fVel = new T.BufferAttribute(new Float32Array(FILA * 4), 4);
+const fCor = new T.BufferAttribute(new Float32Array(FILA * 4).fill(-99), 4), fJeito = new T.BufferAttribute(new Float32Array(FILA * 4), 4);
+Object.entries({ position: fPos, aVel: fVel, aCor: fCor, aJeito: fJeito }).forEach(([n, a]) => gFaisca.setAttribute(n, a.setUsage(T.DynamicDrawUsage)));
+let vaga = 0, suja = false;
+
+function faisca(o, vx, vy, vz, vida, cor, { arrasto = 2, peso = 1, espera = 0, tam = 3, letras = true } = {}) {
+  const i = vaga;
+  vaga = (vaga + 1) % FILA;
+  fPos.setXYZ(i, o.x, o.y, o.z);
+  fVel.setXYZW(i, vx, vy, vz, vida);
+  fCor.setXYZW(i, cor[0], cor[1], cor[2], pontos.uAgora.value);
+  fJeito.setXYZW(i, arrasto, peso, espera, letras ? tam : -tam);
+  suja = true;
+}
+
+const FAISCA = PONTO + `
+in vec4 aVel, aCor, aJeito;
+uniform bool uNasLetras;
+void main() {
+  float t = uAgora - aCor.a, f = t / aVel.w;
+  if (f < 0. || f >= 1. || (uNasLetras && aJeito.w < 0.)) { sumir(); return; }
+  float cai = max(t - aJeito.z, 0.), s = fract(float(gl_VertexID) * .618034);
+  vec3 p = position + aVel.xyz * (1. - exp(-aJeito.x * t)) / aJeito.x - vec3(0., .5 * aJeito.y * cai * cai, 0.);
+  vec4 clip = projectionMatrix * viewMatrix * vec4(p, 1.);
+  if (!uNasLetras && coberto(clip, .02)) { sumir(); return; }
+  gl_Position = clip;
+  gl_PointSize = uNasLetras ? 1. : abs(aJeito.w) * uDpr * (.8 + .4 * s) * 15. / clip.w;
+  vCor = aCor.rgb;
+  float fim = smoothstep(.45, 1., f), pisca = .5 + .5 * sin(uAgora * (17. + 23. * s) + s * 60.);
+  vLuz = (1. - fim * fim) * mix(.80 + .20 * pisca, pisca * pisca, fim);
+}`;
+const matFaisca = material(FAISCA, `
+in vec3 vCor;
+in float vLuz;
+out vec4 saida;
+void main() {
+  vec2 d = gl_PointCoord * 2. - 1.;
+  float r = dot(d, d);
+  if (r > 1.) discard;
+  saida = vec4((vCor * (exp(-r * 5.) * 1.1 + exp(-r * 30.) * 2.4) + exp(-r * 60.) * 1.6) * vLuz * (1. - r), 1.);
+}`, { ...pontos, uNasLetras: { value: false } }, somar);
+const matFaiscaLetra = material(FAISCA, `
+in vec3 vCor;
+in float vLuz;
+out vec4 saida;
+void main() { saida = vec4(vCor * vLuz, 1.); }`, { ...pontos, uNasLetras: { value: true } }, maior);
+
+// o nome: faíscas que nascem na ponta da escrita e ficam acesas
+const NOME_LUZ = PONTO + `
+in vec3 aTraco;   // ordem na escrita, sorteio e tamanho
+uniform mat4 uNome;
+uniform vec2 uEscreve;
+uniform float uPx;
+uniform bool uNasLetras;
+void main() {
+  float t = uT - uEscreve.x - aTraco.x * uEscreve.y, s = aTraco.y;
+  if (t <= 0.) { sumir(); return; }
+  vec3 solta = vec3(fract(s * 71.3), fract(s * 113.7), fract(s * 37.9)) - .5;
+  vec4 clip = projectionMatrix * viewMatrix * uNome * vec4(position + solta * .09 * exp(-t * 4.), 1.);
+  if (!uNasLetras && coberto(clip, .02)) { sumir(); return; }
+  gl_Position = clip;
+  float quente = exp(-t * 1.7), pisca = .5 + .5 * sin(uT * (1.5 + 5. * fract(s * 19.)) + s * 90.);
+  // de tempos em tempos uma onda de luz atravessa as letras
+  float onda = position.x - (fract(uT * .15) * 2.6 - 1.3);
+  gl_PointSize = uNasLetras ? 1. : uPx * aTraco.z * (1. + .8 * quente) * 15. / clip.w;
+  vCor = mix(vec3(1., .50, .76), vec3(1., .74, .34), quente);
+  vLuz = (.70 + .45 * pisca * pisca + .8 * exp(-onda * onda * 90.)) * (1. + 1.2 * quente);
+}`;
+const letreiro = { uNome: { value: nome.matrixWorld }, uEscreve: { value: new T.Vector2(semMovimento ? 0 : NUNCA, 1) }, uPx: { value: 1 } };
+const matNome = material(NOME_LUZ, `
+in vec3 vCor;
+in float vLuz;
+out vec4 saida;
+void main() {
+  vec2 d = gl_PointCoord * 2. - 1.;
+  float r = dot(d, d);
+  if (r > 1.) discard;
+  saida = vec4((vCor * (exp(-r * 4.) * .30 + exp(-r * 22.) * .55) + exp(-r * 40.) * .30) * vLuz * (1. - r), 1.);
+}`, { ...pontos, ...letreiro, uNasLetras: { value: false } }, somar);
+const matNomeLetra = material(NOME_LUZ, `
+in vec3 vCor;
+in float vLuz;
+out vec4 saida;
+void main() { saida = vec4(vCor * vLuz * .62, 1.); }`, { ...pontos, ...letreiro, uNasLetras: { value: true } }, maior);
+
+// brilhos em cruz presos nas flores (0), halo do pomo (1), poeirinha solta em volta (2), olho da cobra (3) e brilhos do escudo (4)
+function modeloBrilhos() {
+  const pos = [0, 0, 0, 0, 0, 0], tipo = [1, 0, 3, 0];
+  for (const f of flores) for (let i = 0; i < (f.raio > .7 ? 11 : 5); i++) {
+    const a = ale() * TAU, r = f.raio * lerp(.35, 1, ale());
+    const d = new V3(Math.cos(a) * r, f.alto, Math.sin(a) * r).applyQuaternion(f.giro).add(f.pos);
+    pos.push(d.x, d.y, d.z);
+    tipo.push(0, ale());
+  }
+  for (let i = 0; i < 110; i++) {
+    const a = ale() * TAU, r = lerp(1.6, 4.6, Math.sqrt(ale()));
+    pos.push(Math.sin(a) * r, ale() * 9 - 4, Math.cos(a) * r);
+    tipo.push(2, ale());
+  }
+  for (let i = 0; i < 24; i++) {
+    const [x, y] = i % 3 ? contorno[ale() * contorno.length | 0].map(v => v * .94) : noEscudo(lerp(.2, .95, ale()));
+    pos.push(x, y, i % 3 ? .15 : abaulado(x, y) + .22);
+    tipo.push(4, ale());
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aTipo', new T.Float32BufferAttribute(tipo, 2));
+  return g;
+}
+const matBrilho = material(PONTO + `
+in vec2 aTipo;
+uniform vec3 uPomo, uOlho;
+uniform float uPronto, uHalo, uNasce;
+uniform mat4 uEscudo;
+out float vHalo;
+void main() {
+  bool halo = aTipo.x == 1., solta = aTipo.x == 2.;
+  vHalo = aTipo.x < 4. ? aTipo.x : 0.;
+  float s = aTipo.y, pulso = pow(max(sin(uT * (.7 + s) + s * 90.), 0.), solta ? 3. : 26.);
+  vec4 w = uBuque * vec4(position, 1.);
+  if (halo) w = vec4(uPomo, 1.);
+  if (aTipo.x == 3.) w = vec4(uOlho, 1.);
+  if (aTipo.x == 4.) w = uEscudo * vec4(position, 1.);
+  if (solta) {
+    float g = uT * (.05 + .07 * s) + s * 6.;
+    w.xz = mat2(cos(g), -sin(g), sin(g), cos(g)) * position.xz;
+    w.y = mod(position.y + 4. + uT * (.08 + .12 * s), 9.) - 4.;
+  }
+  vec4 clip = projectionMatrix * viewMatrix * w;
+  float luz = halo ? uHalo * (.85 + .15 * sin(uT * 9.)) : (aTipo.x == 3. ? .8 + .2 * sin(uT * 2.) : pulso) * (aTipo.x == 4. ? smoothstep(1.2, 2., uT - uNasce) : smoothstep(uPronto - 1.2, uPronto, uT));
+  if (luz < .01 || coberto(clip, aTipo.x == 3. ? .012 : halo ? .06 : .035)) { sumir(); vHalo = 0.; return; }
+  gl_Position = clip;
+  gl_PointSize = uDpr * (halo ? 70. : aTipo.x == 3. ? 34. : solta ? 3.5 + 3. * fract(s * 7.) : 13. + 11. * fract(s * 7.)) * 15. / clip.w;
+  vCor = halo ? vec3(1., .72, .25) : aTipo.x == 3. ? vec3(.10, 1., .48) : solta ? mix(vec3(1., .78, .36), vec3(.45, 1., .70), step(.6, fract(s * 13.))) : mix(vec3(1., .86, .94), vec3(.80, 1., .92), step(.6, fract(s * 13.)));
+  vLuz = luz;
+}`, `
+in vec3 vCor;
+in float vLuz, vHalo;
+out vec4 saida;
+void main() {
+  vec2 d = gl_PointCoord * 2. - 1., a = abs(d);
+  float r = dot(d, d);
+  float cruz = exp(-a.x * 24.) * pow(1. - a.y, 3.) + exp(-a.y * 24.) * pow(1. - a.x, 3.) + exp(-r * 26.);
+  float b = vHalo > 2.5 ? (exp(-r * 9.) * .45 + exp(-r * 120.) * .6) * max(1. - r, 0.) : vHalo > 1.5 ? exp(-r * 5.) * .8 : vHalo > .5 ? (exp(-r * 7.) * .30 + exp(-r * 60.) * .22) * max(1. - r, 0.) : cruz;
+  saida = vec4(vCor * b * vLuz * 2., 1.);
+}`, { ...pontos, uPronto: { value: TEMPO.pronto }, uHalo: { value: 1 }, uOlho: { value: new V3() }, uEscudo: { value: escudo.matrixWorld }, uNasce: matEscudo.uniforms.uNasce }, somar);
+
+const cenaPontos = new T.Scene(), cenaFaiscaLetra = new T.Scene();
+const nuvem = (g, m, onde) => { const p = new T.Points(g, m); p.frustumCulled = false; onde.add(p); return p; };
+
+
+/* ---------- fogos ---------- */
+
+const TINTA = { verde: [.14, 1, .52], prata: [.78, .95, 1], rosa: [1, .34, .66], claro: [1, .80, .90], ouro: [1, .72, .24] };
+
+const circulo = (x, y, r, de = 0, ate = TAU) => Array.from({ length: 41 }, (_, i) => {
+  const a = lerp(de, ate, i / 40);
+  return [x + Math.cos(a) * r, y + Math.sin(a) * r];
+});
+
+// pontos espalhados por igual ao longo dos traços
+function aoLongo(tracos) {
+  const partes = [];
+  let total = 0;
+  for (const t of tracos) for (let i = 1; i < t.length; i++) {
+    const c = Math.hypot(t[i][0] - t[i - 1][0], t[i][1] - t[i - 1][1]);
+    partes.push([t[i - 1], t[i], total, c]);
+    total += c;
+  }
+  const n = Math.min(340, Math.round(total * 34)), r = [];
+  for (let k = 0, j = 0; k < n; k++) {
+    const d = (k + .5) / n * total;
+    while (j < partes.length - 1 && d > partes[j][2] + partes[j][3]) j++;
+    const [a, b, ini, c] = partes[j], f = c ? (d - ini) / c : 0;
+    r.push([lerp(a[0], b[0], f), lerp(a[1], b[1], f)]);
+  }
+  return r;
+}
+
+function escrito(frase) {
+  const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }), fonte = '700 44px "Times New Roman", Times, serif';
+  x.font = fonte;
+  c.width = Math.ceil(x.measureText(frase).width) + 8;
+  c.height = 64;
+  x.font = fonte;
+  x.fillText(frase, 4, 46);
+  const d = x.getImageData(0, 0, c.width, c.height).data, r = [], larg = Math.max(c.width, 70);
+  const passo = larg > 110 ? 2 : 1.5;
+  for (let l = 0; l * passo < c.height; l++) for (let px = l % 2 * passo / 2; px < c.width; px += passo) {
+    const py = l * passo;
+    if (d[((py | 0) * c.width + (px | 0)) * 4 + 3] > 120) r.push([(px - c.width / 2) / larg * 2.5, (32 - py) / larg * 2.5]);
+  }
+  return r;
+}
+
+// contorno e cobra do escudo, pro fogo abrir já no desenho certo
+function formaBrasao() {
+  const lado = l => Array.from({ length: 61 }, (_, i) => {
+    const t = i / 60, [x, y] = noEscudo(t), [x1, y1] = noEscudo(Math.max(t - .01, 0)), [x2, y2] = noEscudo(Math.min(t + .01, 1));
+    const k = corpoS(t)[0] * l / Math.hypot(x2 - x1, y2 - y1);
+    return [x - (y2 - y1) * k, y + (x2 - x1) * k];
+  });
+  return [...aoLongo([contorno]), ...aoLongo([lado(1), lado(-1)])];
+}
+
+const FORMAS = {
+  brasao: { pontos: formaBrasao(), tinta: 'verde' },
+  oculos: {
+    pontos: aoLongo([circulo(-.52, -.18, .42), circulo(.52, -.18, .42), circulo(0, -.16, .13, .35, Math.PI - .35), [[-.93, -.08], [-1.14, .04]], [[.93, -.08], [1.14, .04]],
+      [[.03, 1.02], [-.15, .64], [.02, .66], [-.10, .32]]]), tinta: 'ouro'
+  },
+  reliquias: { pontos: aoLongo([[[0, 1], [-.95, -.65], [.95, -.65], [0, 1]], circulo(0, -.10, .55), [[0, 1], [0, -.65]]]), tinta: 'prata' },
+  plataforma: { pontos: escrito('9¾'), tinta: 'rosa' },
+  chapeu: {
+    pontos: aoLongo([[[-.52, -.52], [-.40, -.14], [-.27, .22], [-.10, .58], [.10, .84], [.36, .98], [.62, .92], [.78, .70], [.56, .72], [.40, .60], [.36, .34], [.42, .02], [.50, -.28], [.56, -.52]],
+      Array.from({ length: 41 }, (_, i) => [.02 + 1.08 * Math.cos(i / 20 * Math.PI), -.60 + .23 * Math.sin(i / 20 * Math.PI)]).filter(([x, y]) => y < -.52 || Math.abs(x - .02) > .54),
+      [[-.44, -.26], [-.16, -.34], [.16, -.35], [.49, -.27]]]), tinta: 'claro'
+  },
+  pomoPego: { pontos: escrito('150'), tinta: 'ouro' }
+};
+for (const { pontos } of Object.values(FORMAS)) {
+  const ys = pontos.map(p => p[1]), meio = (Math.min(...ys) + Math.max(...ys)) / 2;
+  for (const p of pontos) p[1] -= meio;
+}
+const RODIZIO = ['oculos', 'reliquias', 'chapeu', 'plataforma'];
+
+const foguetes = [];
+let formaAte = 0;
+// raio = quanto a forma ocupa na tela, na mesma medida de tela.meiaL
+function soltar(ate, tipo, raio = 1.4) {
+  if (FORMAS[tipo]) formaAte = tempo + 4.2;
+  const longe = ate.clone().sub(camParada.position).dot(camParada.getWorldDirection(new V3())) / LONGE;
+  foguetes.push({ t: 0, dura: .85 + Math.random() * .2, de: new V3(ate.x * .5, tela.alvoY - tela.meiaA * 1.35, ate.z), ate, tipo, tam: raio * longe / 1.2 });
+}
+
+function explodir(p, tipo, tam) {
+  const forma = FORMAS[tipo], sorte = Math.random;
+  let cor;
+  if (forma) {
+    cor = TINTA[forma.tinta];
+    const dir = new V3().setFromMatrixColumn(cam.matrixWorld, 0), cima = new V3().setFromMatrixColumn(cam.matrixWorld, 1);
+    const k = 3.4, g = tipo === 'brasao' ? 0 : (sorte() - .5) * .16, grao = lim(tam * 4.2, 3.6, 6.4);
+    for (const [x0, y0] of forma.pontos) {
+      const x = (x0 * Math.cos(g) - y0 * Math.sin(g)) * tam * k, y = (x0 * Math.sin(g) + y0 * Math.cos(g)) * tam * k, z = (sorte() - .5) * .5;
+      const c = sorte() < .16 ? TINTA.prata : cor;
+      faisca(p, dir.x * x + cima.x * y, dir.y * x + cima.y * y, dir.z * x + cima.z * y + z, 2.5 + sorte() * .7, c, { arrasto: k, peso: 1.3, espera: 1.35 + sorte() * .3, tam: grao });
+    }
+  } else {
+    const chorao = tipo === 'chorao', par = chorao ? ['ouro', 'claro'] : tipo === 'rosa' ? ['rosa', 'claro'] : ['verde', 'prata'];
+    cor = TINTA[par[0]];
+    const n = chorao ? 150 : 190, k = chorao ? 1.5 : 2.3, raio = chorao ? 2.1 : 1.95;
+    for (let i = 0; i < n; i++) {
+      const y = 1 - 2 * (i + .5) / n, a = i * 2.39996, r = Math.sqrt(1 - y * y), miolo = i % 4 === 0;
+      const v = raio * k * (miolo ? .5 : 1) * lerp(.9, 1.08, sorte());
+      faisca(p, Math.cos(a) * r * v, y * v, Math.sin(a) * r * v, (chorao ? 2.4 : 1.7) + sorte() * .7, TINTA[par[miolo ? 1 : 0]], { arrasto: k, peso: chorao ? 1.1 : .7, tam: 6.4 });
+    }
+  }
+  comum.uClaraoCor.value.set(...cor).multiplyScalar(1.2);
+  comum.uClaraoDir.value.copy(p).sub(MEIO).normalize();
+}
+
+// ponto do céu, atrás do buquê, debaixo de uma posição da tela (de -1 a 1)
+function noCeu(x, y, c = cam) {
+  const d = new V3(x, y, .5).unproject(c).sub(c.position);
+  return d.multiplyScalar((-4 - c.position.z) / d.z).add(c.position);
+}
+// solta no céu livre, trocando de lado a cada fogo: de pé é ao lado do escudo, deitada é ao lado do buquê
+let lado = 1;
+function soltarNoCeu(tipo) {
+  lado = -lado;
+  const forma = FORMAS[tipo], dentro = tela.retrato ? tela.escudoT + .08 : 3.2, baixo = tela.retrato ? tela.nomeTopo : .4;
+  const raio = Math.min(2, (tela.meiaL - dentro) / 2, (tela.meiaA - baixo) / 2);
+  const x = lerp(dentro, tela.meiaL, forma ? .5 : lerp(.2, .8, Math.random())), y = lerp(baixo + raio, tela.meiaA - raio, Math.random());
+  soltar(noCeu(lado * x / tela.meiaL, y / tela.meiaA, forma ? camParada : cam), tipo, raio);
+}
+
+// o fogo abre no desenho do escudo e vira o escudo de verdade
+function estourarEscudo() {
+  if (!semMovimento) matEscudo.uniforms.uNasce.value = tempo + .35;
+  explodir(escudo.position, 'verde');
+  explodir(escudo.position, 'brasao', tela.escudoT);
+}
+const escrever = dura => { if (!semMovimento) letreiro.uEscreve.value.set(tempo, dura); };
+
+let agenda = [[6.1, 'rosa'], [6.5, 'verde'], [TEMPO.escudo - .95, 'brasao'], [TEMPO.livre + .1, 'rosa'], [TEMPO.livre + .5, 'verde'], [TEMPO.livre + 2.6, 'forma']];
+let vez = 0, comuns = 0;
+const proximaForma = () => RODIZIO[vez++ % RODIZIO.length];
+const segurarCeu = () => { for (const a of agenda) a[0] = Math.max(a[0], tempo + 3.4); };
+function cuidarDosFogos(dt) {
+  if (!semMovimento) while (agenda.length && tempo > agenda[0][0]) {
+    let tipo = agenda.shift()[1];
+    if (tipo === 'forma' && perto > .1) { tipo = 'chorao'; comuns = 1; }   // de perto a forma ficaria cortada
+    if (tipo === 'brasao') soltar(escudo.position.clone(), tipo);
+    else soltarNoCeu(tipo === 'forma' ? proximaForma() : tipo);
+    if (!agenda.length) {
+      comuns = (comuns + 1) % 3;
+      agenda.push([tempo + (tipo === 'forma' ? 1.2 : 0) + lerp(2.4, 4.2, Math.random()), comuns === 0 ? 'forma' : ['rosa', 'verde', 'chorao'][Math.random() * 3 | 0]]);
+    }
+  }
+  const p = new V3();
+  for (const f of [...foguetes]) {
+    f.t += dt;
+    const k = lim(f.t / f.dura), sobe = 1 - (1 - k) * (1 - k);
+    p.lerpVectors(f.de, f.ate, sobe);
+    p.x += Math.sin(k * 16) * .04;
+    for (let i = 0; i < 3; i++) faisca(p, (Math.random() - .5) * .5, -.6 - Math.random(), (Math.random() - .5) * .5, .35 + Math.random() * .4, TINTA.ouro, { peso: .6, tam: 3 });
+    if (k < 1) continue;
+    foguetes.splice(foguetes.indexOf(f), 1);
+    if (f.tipo === 'brasao') estourarEscudo(); else explodir(f.ate, f.tipo, f.tam);
+  }
+  comum.uClaraoCor.value.multiplyScalar(Math.exp(-dt * 2.8));
+}
+
+
+/* ---------- toque, arrasto e zoom ---------- */
+
+const dedos = new Map();
+const mao = { giro: 0, vel: 0, tomba: 0, zoom: 1, parada: 99, andou: 0, quando: 0, mexeu: 0, pinca: 0, usou: false };
+
+function dizer(frase, segundos) {
+  dica.textContent = frase;
+  dica.classList.add('aparece');
+  clearTimeout(dizer.relogio);
+  dizer.relogio = setTimeout(() => dica.classList.remove('aparece'), segundos * 1000);
+}
+
+const naTela = p => { const v = p.clone().project(cam); return [(v.x * .5 + .5) * innerWidth, (.5 - v.y * .5) * innerHeight]; };
+
+function tocar(x, y) {
+  if (tempo < TEMPO.livre) return;
+  const [px, py] = naTela(pomo.position);
+  // escondido atrás das flores ou do escudo não vale
+  const ida = pomo.position.clone().sub(cam.position), meio = MEIO.clone().sub(cam.position), k = lim(meio.dot(ida) / ida.lengthSq());
+  const local = escudo.worldToLocal(pomo.position.clone());
+  const atras = (k < 1 && ida.clone().multiplyScalar(k).distanceTo(meio) < 2.3) || (local.z < 0 && Math.abs(local.x) < 1 && Math.abs(local.y) < 1.2);
+  if (pomo.visible && !atras && Math.hypot(px - x, py - y) < 46) return pegarPomo();
+
+  let flor = null, menor = 1;
+  for (const f of flores) {
+    const meio = f.pos.clone().addScaledVector(f.dir, f.alto).applyMatrix4(buque.matrixWorld);
+    const frente = cam.position.clone().sub(meio), dist = frente.length();
+    if (f.dir.clone().transformDirection(buque.matrixWorld).dot(frente.normalize()) < .2) continue;
+    const [fx, fy] = naTela(meio), raio = f.raio / (dist * tela.meiaA / LONGE) * innerHeight / 2;
+    const d = Math.hypot(fx - x, fy - y) / raio;
+    if (d < menor) { menor = d; flor = f; }
+  }
+  if (flor) return florir(flor);
+  segurarCeu();
+  // tocou dentro de uma caixa de (l, a) em volta de y, na medida do próprio grupo
+  const dentroDe = (g, meio, l, a) => {
+    const [gx, gy] = naTela(g.localToWorld(new V3(0, meio, 0))), un = gy - naTela(g.localToWorld(new V3(0, meio + 1, 0)))[1];
+    return Math.abs(x - gx) < un * l && Math.abs(y - gy) < un * a;
+  };
+  if (dentroDe(escudo, 0, 1.05, 1.3)) return estourarEscudo();
+  if (dentroDe(nome, .08, .52, .22)) return escrever(1.5);
+
+  // a forma abre inteira: longe da beirada, do escudo e do nome
+  const raio = tela.retrato ? Math.min(1.45, (tela.meiaL - tela.escudoT) / 2) : 1.7;
+  let cx = (x / innerWidth * 2 - 1) * tela.meiaL, cy = (1 - y / innerHeight * 2) * tela.meiaA;
+  if (cy > tela.nomeY - raio) {
+    const sinal = cx < 0 ? -1 : 1;
+    if (tela.retrato) { cx = sinal * (tela.escudoT + tela.meiaL) / 2; cy = Math.max(cy, tela.nomeTopo + raio * .8); }
+    else cx = sinal * Math.max(Math.abs(cx), tela.nomeT / 2 + raio);
+  }
+  cx = lim(cx, raio - tela.meiaL, tela.meiaL - raio);
+  cy = lim(cy, raio - tela.meiaA, tela.meiaA - raio);
+  soltar(noCeu(cx / tela.meiaL, cy / tela.meiaA, perto > .05 ? camParada : cam), proximaForma(), raio);
+}
+
+function florir(f) {
+  f.vida.setY(f.i, comum.uT.value);
+  f.vida.needsUpdate = true;
+  const p = f.pos.clone().addScaledVector(f.dir, f.alto + .1).applyMatrix4(buque.matrixWorld);
+  const d = f.dir.clone().transformDirection(buque.matrixWorld);
+  for (let i = 0; i < 70; i++) {
+    const v = new V3(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(4.2).addScaledVector(d, 2.6);
+    faisca(p, v.x, v.y, v.z, .9 + Math.random() * .9, i % 3 ? f.cor : TINTA.prata, { arrasto: 2.6, peso: 1.6, tam: 3.4, letras: false });
+  }
+}
+
+let pomoVolta = 0;
+function pegarPomo() {
+  const p = pomo.position.clone();
+  for (let i = 0; i < 160; i++) {
+    const v = new V3(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize().multiplyScalar(lerp(1.5, 5, Math.random()));
+    faisca(p, v.x, v.y, v.z, 1 + Math.random(), TINTA.ouro, { arrasto: 2.4, peso: 1.2, tam: 3.8, letras: false });
+  }
+  pomoVolta = tempo + 3.2;
+  segurarCeu();
+  soltarNoCeu('pomoPego');
+  dizer('pegou o pomo', 3);
+}
+
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  dedos.set(e.pointerId, [e.clientX, e.clientY]);
+  if (dedos.size === 1) { mao.andou = mao.vel = 0; mao.quando = performance.now(); } else mao.andou = 99;
+  mao.pinca = mao.parada = 0;
+});
+canvas.addEventListener('pointermove', e => {
+  const antes = dedos.get(e.pointerId);
+  if (!antes) return;
+  const dx = e.clientX - antes[0], dy = e.clientY - antes[1];
+  dedos.set(e.pointerId, [e.clientX, e.clientY]);
+  if (dedos.size === 1) {
+    mao.andou += Math.hypot(dx, dy);
+    if (mao.andou > 9) {
+      const passo = dx * 2.6 / Math.min(innerWidth, 620);
+      mao.giro += passo;
+      mao.vel = lim(lerp(mao.vel, passo * 60, .4), -6, 6);
+      mao.mexeu = performance.now();
+      mao.tomba = lim(mao.tomba + dy * 1.6 / innerHeight, -.35, .8);
+      mao.parada = 0;
+    }
+  } else {
+    const [a, b] = [...dedos.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (mao.pinca) mao.zoom = lim(mao.zoom * d / mao.pinca, 1, 3.2);
+    mao.pinca = d;
+    mao.parada = 0;
+  }
+});
+function soltarDedo(e) {
+  if (!dedos.delete(e.pointerId)) return;
+  mao.pinca = 0;
+  if (performance.now() - mao.mexeu > 90) mao.vel = 0;
+  if (e.type === 'pointerup' && mao.andou <= 9 && performance.now() - mao.quando < 500) tocar(e.clientX, e.clientY);
+  if (!mao.usou) { mao.usou = true; dica.classList.remove('aparece'); }
+}
+canvas.addEventListener('pointerup', soltarDedo);
+canvas.addEventListener('pointercancel', soltarDedo);
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  mao.zoom = lim(mao.zoom * Math.exp(-e.deltaY * .0012), 1, 3.2);
+  mao.parada = 0;
+}, { passive: false });
+canvas.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') mao.vel = -1.6;
+  else if (e.key === 'ArrowRight') mao.vel = 1.6;
+  else if (e.key === ' ' || e.key === 'Enter') { if (tempo > TEMPO.livre) { segurarCeu(); soltarNoCeu(proximaForma()); } }
+  else return;
+  mao.parada = 0;
+  e.preventDefault();
+});
+
+
+/* ---------- cada quadro ---------- */
+
+let tempo = semMovimento ? 40 : 0, ultimo = 0, soma = 0, conta = 0;
+let perto = 0, focada = lirios[1], chega = 20, fica = 0;
+const mira = new V3(), centro = new V3();
+
+function moverCamera(dt) {
+  // de tempos em tempos a câmera chega perto de um lírio, se ninguém estiver mexendo e não tiver forma no céu
+  const sozinho = !semMovimento && mao.parada > 9;
+  if (sozinho && tempo > chega && tempo > formaAte) {
+    const frente = f => { const d = f.dir.clone().applyAxisAngle(CIMA, buque.rotation.y + .45); return d.z - Math.abs(d.x) * .4; };
+    focada = lirios.slice(1, 5).sort((a, b) => frente(b) - frente(a))[0];
+    fica = tempo + 6.4;
+    chega = tempo + 38;
+  }
+  const quer = sozinho && tempo < fica ? 1 : 0;
+  perto += (quer - perto) * (1 - Math.exp(-dt * (quer ? 1.1 : 1.5)));
+
+  const zoom = mao.zoom * lerp(1, 2.35, perto), d = LONGE / zoom;
+  mira.set(0, lerp(tela.alvoY, .55, lim((mao.zoom - 1) / 1.2)), 0);
+  if (perto > .001) mira.lerp(centro.copy(focada.pos).addScaledVector(focada.dir, .35).applyMatrix4(buque.matrixWorld), perto);
+  const alto = lerp(ALTO, .55, Math.max(perto, lim((mao.zoom - 1) / 2) * .6));
+  for (const c of [cam, camLetras]) olhar(c, mira, alto, d);
+  const meio = d + mira.z;
+  comum.uFaixa.value.set(meio - 4.3, meio + 4.3);
+}
+
+const vira = new T.Quaternion(), ponta = new V3();
+function moverBrasao(dt) {
+  // escudo e nome ficam de frente pra tela e balançam junto com o giro do buquê
+  const t = comum.uT.value, r = Math.random;
+  const por = (g, y, tam, ginga, fase) => {
+    g.position.set(0, y + .045 * Math.sin(t * .9 + fase), 0).applyQuaternion(camParada.quaternion);
+    g.position.y += tela.alvoY;
+    g.quaternion.copy(camParada.quaternion).multiply(vira.setFromAxisAngle(CIMA, ginga * Math.sin(mao.giro + .5)));
+    g.scale.setScalar(tam);
+    g.updateMatrixWorld();
+  };
+  por(escudo, tela.escudoY, tela.escudoT, .5, 0);
+  por(nome, tela.nomeY, tela.nomeT, .16, .8);
+  if (semMovimento) return;
+
+  const { x: inicio, y: dura } = letreiro.uEscreve.value, f = (tempo - inicio) / dura;
+  if (f > 0 && f < 1) {
+    naPonta(f, ponta);
+    for (let i = 0; i < 4; i++) faisca(ponta, (r() - .5) * 1.4, (r() - .5) * 1.4, (r() - .5) * 1.4, .5 + r() * .9, r() < .7 ? TINTA.ouro : TINTA.claro, { arrasto: 1.8, peso: 1.8, tam: 2.6, letras: false });
+  }
+  // o escudo pronto solta uma faísca ou outra
+  if (tempo > matEscudo.uniforms.uNasce.value + 1.5 && r() < dt * 12) {
+    const [x, y] = contorno[r() * contorno.length | 0];
+    faisca(escudo.localToWorld(ponta.set(x, y, 0)), (r() - .5) * .4, 0, (r() - .5) * .4, 1 + r(), r() < .5 ? TINTA.verde : TINTA.prata, { arrasto: 1, peso: .5, tam: 2.2, letras: false });
+  }
+}
+
+const rastro = new V3(), pAntes = new V3();
+function moverPomo(dt) {
+  pAntes.copy(pomo.position);
+  ondePomo(semMovimento ? 28 : tempo, pomo.position);
+  pomo.visible = tempo > pomoVolta;
+  const vx = (pomo.position.x - pAntes.x) / Math.max(dt, .001);
+  pomo.rotation.set(.12, lim(vx * .16, -.7, .7), lim(-vx * .10, -.45, .45));
+  pomo.updateMatrixWorld();
+  matPomo.uniforms.uBate.value += dt * (semMovimento ? 0 : 41);
+  matBrilho.uniforms.uHalo.value = pomo.visible ? 1 : 0;
+  comum.uPomo.value.copy(pomo.position);
+  if (!pomo.visible) comum.uPomo.value.y = 99;
+  if (semMovimento || !pomo.visible) return;
+  rastro.copy(pomo.position);
+  for (let i = 0; i < 2; i++) faisca(rastro, (Math.random() - .5) * .9, (Math.random() - .5) * .9 - .2, (Math.random() - .5) * .9,
+    .6 + Math.random() * .8, Math.random() < .7 ? TINTA.ouro : TINTA.prata, { arrasto: 1.6, peso: .5, tam: 2.6, letras: false });
+}
+
+function desenhar(dt) {
+  if (suja) { suja = false; for (const a of [fPos, fVel, fCor, fJeito]) a.needsUpdate = true; }
+
+  renderer.setRenderTarget(alvos.cena);
+  renderer.setClearColor(0x000000, 0);   // a cada quadro: some quando o celular tira e devolve a placa de vídeo
+  renderer.clear();
+  renderer.render(cena, camLetras);
+  matSombra.uniforms.tCena.value = alvos.cena.texture;
+  passe(matSombra, alvos.liso);
+  matReduz.uniforms.tCena.value = matTela.uniforms.tLiso.value = alvos.liso.texture;
+  passe(matReduz, alvos.letras);
+
+  const [velho, novo] = alvos.fogos;
+  matRastro.uniforms.tAntes.value = velho.texture;
+  matRastro.uniforms.uResta.value = Math.exp(-dt * 3.6);
+  passe(matRastro, novo);
+  renderer.render(cenaFaiscaLetra, camLetras);
+  alvos.fogos.reverse();
+
+  matClaro.uniforms.tLetras.value = pontos.tLetras.value = matTela.uniforms.tLetras.value = alvos.letras.texture;
+  matClaro.uniforms.tFogos.value = matTela.uniforms.tFogos.value = novo.texture;
+  passe(matClaro, alvos.perto[0]);
+  const borrar = (de, para, px, eixo) => {
+    matBorra.uniforms.tFonte.value = de.texture;
+    matBorra.uniforms.uPasso.value.set(eixo ? 0 : px * tela.dpr / tela.w, eixo ? px * tela.dpr / tela.h : 0);
+    passe(matBorra, para);
+  };
+  borrar(alvos.perto[0], alvos.perto[1], 4, 0);
+  borrar(alvos.perto[1], alvos.perto[0], 4, 1);
+  borrar(alvos.perto[0], alvos.longe[0], 14, 0);
+  borrar(alvos.longe[0], alvos.longe[1], 14, 1);
+  matTela.uniforms.tPerto.value = alvos.perto[0].texture;
+  matTela.uniforms.tLonge.value = alvos.longe[1].texture;
+  passe(matTela, null);
+  renderer.render(cenaPontos, cam);
+}
+
+// contam no relógio da animação, que para quando a página está escondida
+const recados = [
+  ...(semMovimento ? [] : [[TEMPO.nome, () => escrever(TEMPO.nomeDura)]]),
+  [semMovimento ? tempo + .6 : TEMPO.livre + .8, () => !mao.usou && dizer('arrasta pra girar e toca no céu', 7)],
+  [tempo + 34, () => !pomoVolta && dizer('tenta pegar o pomo', 5)]
+];
+
+function quadro(agora) {
+  requestAnimationFrame(quadro);
+  const bruto = ultimo ? (agora - ultimo) / 1000 : 0, dt = lim(bruto, 0, .05);
+  ultimo = agora;
+  tempo += dt;
+  mao.parada += dt;
+  pontos.uAgora.value += dt;
+  comum.uT.value = semMovimento ? 40 : tempo;
+
+  // celular fraco: menos pixels, mesma quantidade de letras
+  if (bruto > 0 && bruto < .25 && tempo > 1 && ++conta && (soma += bruto) && conta === 50) {
+    if (soma / conta > .028 && tela.dpr > 1.5) { tetoDpr = Math.max(1.5, tela.dpr - .5); medir(); }
+    soma = conta = 0;
+  }
+
+  if (dedos.size === 0) { mao.giro += mao.vel * dt; mao.vel *= Math.exp(-dt * 2.2); }
+  if (!semMovimento) mao.giro += dt * .27 * (1 - .8 * perto) * suave(0, 3, mao.parada);
+  if (mao.parada > 5) mao.tomba *= Math.exp(-dt * .8);
+  if (mao.parada > 14) mao.zoom = lerp(mao.zoom, 1, 1 - Math.exp(-dt * .8));
+  buque.rotation.set(mao.tomba, mao.giro, 0);
+  cobra.rotation.y = semMovimento ? 0 : -tempo * .10;
+  buque.updateMatrixWorld();
+  cabecaCobra(comum.uT.value, matBrilho.uniforms.uOlho.value).applyMatrix4(cobra.matrixWorld);
+
+  moverBrasao(dt);
+  moverPomo(dt);
+  moverCamera(dt);
+  cuidarDosFogos(dt);
+  while (recados.length && tempo > recados[0][0]) recados.shift()[1]();
+  if (poeira.visible && comum.uT.value > 7.5) poeira.visible = false;
+  desenhar(dt);
+}
+
+medir();
+const poeira = nuvem(modeloPoeira(), matPoeira, cenaPontos);
+nuvem(gFaisca, matFaisca, cenaPontos);
+nuvem(modeloBrilhos(), matBrilho, cenaPontos);
+nuvem(gFaisca, matFaiscaLetra, cenaFaiscaLetra);
+const gNome = modeloNome();
+nuvem(gNome, matNome, cenaPontos);
+nuvem(gNome, matNomeLetra, cenaFaiscaLetra);
+addEventListener('resize', medir);
+requestAnimationFrame(quadro);
+</script>
+</body>
+</html>
